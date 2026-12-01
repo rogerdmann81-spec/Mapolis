@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v19'/, 'sw.js must be bumped to mapolis-cache-v19');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v20'/, 'sw.js must be bumped to mapolis-cache-v20');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -955,6 +955,58 @@ test('Section 6: Age-gated social popups, single-use tokenized buttons, and remo
   assert.equal(afterDecline.changed, true);
   assert.equal(afterDecline.newlyAccepted.length, 0);
 });
+
+test('Section 7: Solo timed mode uses a single non-repeating shuffled deck, ends on timer or completion, and shows Card X / Y HUD count', () => {
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const deckBlockMatch = playHtml.match(/function shuffleCards\(list\) \{[\s\S]*?function updateWeight\(deck\) \{[\s\S]*?\n\}/);
+  assert.ok(deckBlockMatch, 'shuffleCards / initDeck / drawCard / updateWeight block must exist in play/index.html');
+
+  const ctx = { Math };
+  vm.createContext(ctx);
+  vm.runInContext(deckBlockMatch[0] + '\nthis.__fns = { shuffleCards, initDeck, drawCard, updateWeight };', ctx);
+  const { initDeck, drawCard, updateWeight } = ctx.__fns;
+
+  const samplePool = Array.from({ length: 12 }, (_, i) => ({ id: 'card_' + i, label: 'Q' + i }));
+
+  // Solo timed mode draws each card once without repeating, then returns null
+  let timedDeck = initDeck(samplePool, 'timed');
+  assert.equal(timedDeck.mode, 'timed');
+  assert.equal(timedDeck.remaining.length, 12);
+  const seenTimed = [];
+  for (let i = 0; i < 12; i++) {
+    const step = drawCard(timedDeck);
+    assert.ok(step.card, `Expected card on draw ${i + 1}`);
+    seenTimed.push(step.card.id);
+    timedDeck = updateWeight(step.deck, step.card.id, i % 2 === 0);
+  }
+  assert.equal(new Set(seenTimed).size, 12, 'Solo timed deck must never repeat any card');
+  assert.equal(timedDeck.remaining.length, 0, 'Solo timed deck must have 0 remaining after drawing all cards');
+  assert.equal(drawCard(timedDeck).card, null, 'Drawing after shuffled deck completes must return null');
+
+  // Solo all mode also drains cleanly with zero repeats
+  let allDeck = initDeck(samplePool, 'all');
+  const seenAll = [];
+  for (let i = 0; i < 12; i++) {
+    const step = drawCard(allDeck);
+    assert.ok(step.card);
+    seenAll.push(step.card.id);
+    allDeck = step.deck;
+  }
+  assert.equal(new Set(seenAll).size, 12, 'All Cards deck must draw every card once');
+  assert.equal(drawCard(allDeck).card, null);
+
+  // H2H mode preserves prebuilt order
+  let h2hDeck = initDeck(samplePool, 'h2h');
+  assert.equal(drawCard(h2hDeck).card.id, 'card_0');
+
+  // Verify HUD card counter, timer expiry, and deck completion wiring in play/index.html
+  assert.match(playHtml, /if\s*\(\(_game\.deck\.mode === 'all' \|\| _game\.deck\.mode === 'timed'\)\s*&&\s*\(!_game\.deck\.remaining \|\| _game\.deck\.remaining\.length === 0\)\)\s*\{\s*endGame\('deck_complete'\);/, 'advanceToNextCard must end timed round when shuffled deck finishes');
+  assert.match(playHtml, /if\s*\(_game\.timeRemaining <= 0\)\s*\{\s*_game\.timeRemaining = 0;\s*updateGameUI\(\);\s*endGame\('time_up'\);/, 'gameTick must end timed round on timer expiry');
+  assert.match(playHtml, /'Card '\s*\+\s*cardNum\s*\+\s*' \/ '\s*\+\s*totalCards/, 'updateGameUI must display Card X / Y in solo HUD');
+  assert.match(playHtml, /gr\.mode === 'timed' && gr\.endReason === 'time_up'[\s\S]{0,80}Time's Up!/, 'renderResults must label timer expiration clearly');
+  assert.match(playHtml, /Deck Complete!/, 'renderResults must label full timed deck completion clearly');
+});
+
 
 
 

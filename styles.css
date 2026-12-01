@@ -918,25 +918,27 @@ z-index:10; pointer-events:none;
 
 .q-card {
 
-flex:1; background:rgba(17,20,40,.45); border:1px solid rgba(42,58,110,.35);
+flex:1; min-width:0; background:rgba(17,20,40,.45); border:1px solid rgba(42,58,110,.35);
 
 border-radius:13px; padding:9px 13px;
+
+display:flex; flex-wrap:wrap; align-items:center; column-gap:6px; row-gap:3px;
 
 }
 
 .q-cat {
 
-font-size:8px; font-weight:800; letter-spacing:.15em; text-transform:uppercase;
+font-size:8px; font-weight:800; letter-spacing:.12em; text-transform:uppercase;
 
-color:var(--blue-lt); margin-bottom:2px; display:inline;
+color:var(--blue-lt); margin-right:auto; white-space:nowrap;
 
 }
 
-.q-count { font-size:8px; font-weight:700; color:var(--dim); float:right; margin-top:1px; letter-spacing:.05em; }
-.q-back { display:none; float:right; margin-top:-1px; margin-right:6px; font-size:11px; font-weight:700; color:var(--blue-lt); cursor:pointer; opacity:.7; transition:opacity .15s; padding:0 3px; }
+.q-count { font-family:'Space Mono',monospace; font-size:10px; font-weight:700; color:rgba(210,224,255,.9); letter-spacing:.02em; white-space:nowrap; }
+.q-back { display:none; font-size:11px; font-weight:700; color:var(--blue-lt); cursor:pointer; opacity:.7; transition:opacity .15s; padding:0 3px; }
 .q-back:hover { opacity:1; }
 
-.q-text { font-size:14px; font-weight:800; color:#fff; line-height:1.3; }
+.q-text { font-size:14px; font-weight:800; color:#fff; line-height:1.3; flex:0 0 100%; width:100%; }
 
 .score-box { text-align:center; flex-shrink:0; }
 

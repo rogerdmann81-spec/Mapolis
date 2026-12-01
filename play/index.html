@@ -1457,7 +1457,7 @@ function initApp() {
   const quitBtn = document.getElementById('btn-quit');
   if (quitBtn) {
     quitBtn.addEventListener('click', () => {
-      endGame();
+      endGame('quit');
     });
   }
 
@@ -5363,14 +5363,15 @@ function buildPool(config, cd) {
   return pool;
 }
 
-function weightedPick(entries) {
-  const total = entries.reduce((s, e) => s + e.weight, 0);
-  let r = Math.random() * total;
-  for (const e of entries) {
-    r -= e.weight;
-    if (r <= 0) return e.card;
+function shuffleCards(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
   }
-  return entries[entries.length - 1].card;
+  return arr;
 }
 
 function initDeck(pool, gameMode) {
@@ -5378,43 +5379,25 @@ function initDeck(pool, gameMode) {
     // In H2H mode, the prebuilt pool is already deterministically sorted and shuffled for both players
     return { mode: "h2h", remaining: [...pool], allCards: [...pool] };
   }
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  const shuffled = shuffleCards(pool);
   if (gameMode === "all") {
-    return { mode:"all", remaining: shuffled };
-  } else {
-    return { mode:"timed", entries: shuffled.map(card => ({ card, weight: 1.0 })) };
+    return { mode: "all", remaining: shuffled };
   }
+  // Solo timed mode uses a single shuffled non-repeating deck; the round ends on timer expiry or deck completion
+  return { mode: "timed", remaining: shuffled };
 }
 
 function drawCard(deck) {
-  if (deck.mode === "h2h") {
-    if (!deck.remaining || deck.remaining.length === 0) {
-      return { card: null, deck };
-    }
-    const card = deck.remaining[0];
-    const remaining = deck.remaining.slice(1);
-    return { card, deck: { ...deck, remaining } };
+  if (!deck || !Array.isArray(deck.remaining) || deck.remaining.length === 0) {
+    return { card: null, deck };
   }
-  if (deck.mode === "all") {
-    if (deck.remaining.length === 0) return { card: null, deck };
-    const idx = Math.floor(Math.random() * deck.remaining.length);
-    const card = deck.remaining[idx];
-    const remaining = deck.remaining.filter((_, i) => i !== idx);
-    return { card, deck: { ...deck, remaining } };
-  } else {
-    if (deck.entries.length === 0) return { card: null, deck };
-    const card = weightedPick(deck.entries);
-    return { card, deck };
-  }
+  const card = deck.remaining[0];
+  const remaining = deck.remaining.slice(1);
+  return { card, deck: { ...deck, remaining } };
 }
 
-function updateWeight(deck, cardId, correct) {
-  if (deck.mode !== "timed") return deck;
-  const factor = correct ? 0.5 : 1.5;
-  const entries = deck.entries.map(e =>
-    e.card.id === cardId ? { ...e, weight: e.weight * factor } : e
-  );
-  return { ...deck, entries };
+function updateWeight(deck) {
+  return deck;
 }
 
 
@@ -8905,8 +8888,8 @@ function initGameScreen() {
   });
 
   const qCard = document.querySelector('#s-game .q-card');
-  if (qCard && (!document.getElementById('q-cat') || !document.getElementById('q-text'))) {
-    qCard.innerHTML = '<div class="q-cat" id="q-cat"></div><div class="q-text" id="q-text"></div>';
+  if (qCard && (!document.getElementById('q-cat') || !document.getElementById('q-text') || !document.getElementById('q-count'))) {
+    qCard.innerHTML = '<div class="q-cat" id="q-cat"></div><div class="q-count" id="q-count"></div><div class="q-back" id="q-back" title="Previous card" style="display:none;">←</div><div class="q-text" id="q-text"></div>';
   }
 
   updateGameUI();
@@ -8973,9 +8956,12 @@ function gameTick() {
     _game.timeRemaining--;
     if (_game.timeRemaining <= 0) {
       _game.timeRemaining = 0;
-      endGame();
+      updateGameUI();
+      endGame('time_up');
       return;
     }
+    updateGameUI();
+    return;
   }
   updateTimerDisplay();
 }
@@ -8987,7 +8973,18 @@ function updateGameUI() {
 
   const countEl = document.getElementById('q-count');
   if (countEl) {
-    countEl.textContent = _game.cardsAnswered + ' / ' + _game.totalCards;
+    if (_game.config.mode === 'h2h') {
+      countEl.style.display = 'none';
+    } else {
+      countEl.style.display = '';
+      const totalCards = _game.totalCards || 0;
+      const cardNum = _game.done
+        ? Math.min(_game.cardsAnswered || 0, totalCards)
+        : Math.min((_game.history ? _game.history.length : 0) + 1, totalCards);
+      countEl.textContent = _game.config.mode === 'timed'
+        ? ('Card ' + cardNum + ' / ' + totalCards + ' · ' + formatTime(Math.max(0, _game.timeRemaining || 0)))
+        : ('Card ' + cardNum + ' / ' + totalCards);
+    }
   }
 
   const backBtn = document.getElementById('q-back');
@@ -9065,7 +9062,7 @@ function showQuestion() {
   // Self-heal: ensure question card has proper element structure if overwritten by previous match's waiting view
   const qCard = document.querySelector('#s-game .q-card') || document.querySelector('.q-card');
   if (qCard && (!document.getElementById('q-cat') || !document.getElementById('q-text') || qCard.querySelector('.h2h-waiting-view'))) {
-    qCard.innerHTML = '<div class="q-cat" id="q-cat"></div><div class="q-count" id="q-count" style="display:none;"></div><div class="q-back" id="q-back" title="Previous card" style="display:none;">←</div><div class="q-text" id="q-text"></div>';
+    qCard.innerHTML = '<div class="q-cat" id="q-cat"></div><div class="q-count" id="q-count"></div><div class="q-back" id="q-back" title="Previous card" style="display:none;">←</div><div class="q-text" id="q-text"></div>';
   }
 
   const catEl = (qCard && qCard.querySelector('#q-cat')) || document.getElementById('q-cat');
@@ -9488,8 +9485,8 @@ function advanceToNextCard() {
   hideFeedback();
   _game.locked = false;
 
-  if (_game.deck.mode === 'all' && _game.deck.remaining.length === 0) {
-    endGame();
+  if ((_game.deck.mode === 'all' || _game.deck.mode === 'timed') && (!_game.deck.remaining || _game.deck.remaining.length === 0)) {
+    endGame('deck_complete');
     return;
   }
 
@@ -9500,7 +9497,7 @@ function advanceToNextCard() {
       handleH2HYouFinished();
       return;
     }
-    endGame();
+    endGame('deck_complete');
     return;
   }
 
@@ -9541,7 +9538,7 @@ function goBackCard() {
   updateGameUI();
 }
 
-function endGame() {
+function endGame(endReason) {
   if (!_game) return;
   // H2H mode is finalized by finishH2HMatch
   if (_game.config.mode === 'h2h') {
@@ -9552,6 +9549,8 @@ function endGame() {
   if (_game.timerId) { clearInterval(_game.timerId); _game.timerId = null; }
   if (_game._advanceTimer) { clearTimeout(_game._advanceTimer); _game._advanceTimer = null; }
 
+  const resolvedReason = endReason || ((_game.config.mode === 'timed' && _game.timeRemaining <= 0) ? 'time_up' : 'deck_complete');
+
   window._gameResults = {
     score: _game.score,
     correct: _game.correct,
@@ -9559,6 +9558,7 @@ function endGame() {
     streak: _game.bestStreak,
     elapsed: _game.elapsed,
     mode: _game.config.mode,
+    endReason: resolvedReason,
     continent: _game.config.continent,
     totalCards: _game.totalCards,
     cardsAnswered: _game.cardsAnswered,
@@ -11300,9 +11300,15 @@ function renderResults() {
       ${scoreLine ? `<div style="font-family:'Space Mono',monospace;font-size:16px;color:#fff;margin-top:2px;">${scoreLine}</div>` : ''}
     </div>`;
   } else {
+    const soloHeadline = gr.endReason === 'quit'
+      ? 'Round Ended'
+      : (gr.mode === 'timed' && gr.endReason === 'time_up')
+        ? "Time's Up!"
+        : (gr.mode === 'timed' ? 'Deck Complete!' : 'Game Complete!');
+    const cardSummary = gr.totalCards ? ` · ${total} / ${gr.totalCards} Cards` : '';
     html += `<div style="text-align:center;margin-bottom:8px;">
-      <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.15em;">${continentLabel} · ${modeLabel}</div>
-      <h2 style="font-family:'Fredoka One',sans-serif;font-size:22px;color:#fff;margin-top:4px;">Game Complete!</h2>
+      <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.15em;">${continentLabel} · ${modeLabel}${cardSummary}</div>
+      <h2 style="font-family:'Fredoka One',sans-serif;font-size:22px;color:#fff;margin-top:4px;">${soloHeadline}</h2>
     </div>`;
   }
 
