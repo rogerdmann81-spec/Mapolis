@@ -135,9 +135,11 @@ test('Israel Genesis Card covers Zionism, diverse Jewish viewpoints, the Nakba, 
   assert.ok(combined.includes('ethnic cleansing'), 'Israel card must mention continued ethnic cleansing');
   assert.ok(combined.includes('genocide'), 'Israel card must include the term genocide');
   assert.ok(!combined.includes('widely regarded as'), 'Israel card must not include "widely regarded as"');
+  assert.ok(!combined.includes('officials dispute'), 'Israel card must not include "officials dispute"');
+  assert.ok(!combined.includes('government rejects'), 'Israel card must not include "government rejects"');
   assert.ok(
-    israel.culture.triviaItems.some(t => t.id === 'tri_israel_jerusalem_day' && t.kind === 'festival' && /flag march/i.test(t.fact)),
-    'Israel card culture section must include synced Jerusalem Day Flag March festival item'
+    israel.culture.triviaItems.some(t => t.id === 'tri_israel_jerusalem_day' && t.kind === 'festival' && /flag march/i.test(t.fact) && !/while supporters/i.test(t.fact)),
+    'Israel card culture section must include direct Jerusalem Day Flag March festival item'
   );
 });
 
@@ -419,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v18'/, 'sw.js must be bumped to mapolis-cache-v18');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v19'/, 'sw.js must be bumped to mapolis-cache-v19');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
