@@ -1340,6 +1340,8 @@ function fireConfetti(count) {
 
 function estimateGrade(profile) {
 
+  if (profile && profile.isQuickRound) return 8;
+
   if (!profile || !profile.birthYear) return 5;
 
   const currentYear = new Date().getFullYear();
