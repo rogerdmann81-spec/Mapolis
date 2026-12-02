@@ -1546,6 +1546,168 @@ const friendStore = {
   }
 };
 
+// ─── Global Anonymous Game Counter Store (Zero PII) ─────────────────────────
+// Tracks aggregate completed games across quick_round, solo, and h2h modes.
+// Uses anon key only (no user session / player ID) so Quick Round sends zero PII.
+const PENDING_GAME_COUNTS_KEY = 'mapolis_pending_game_counts';
+const VALID_GAME_COUNT_MODES = { quick_round: true, solo: true, h2h: true };
+let _cachedGlobalGameStats = null;
+
+function _readPendingGameCounts() {
+  try {
+    const raw = localStorage.getItem(PENDING_GAME_COUNTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (!parsed || typeof parsed !== 'object') return { quick_round: 0, solo: 0, h2h: 0 };
+    return {
+      quick_round: Math.max(0, Math.floor(Number(parsed.quick_round) || 0)),
+      solo: Math.max(0, Math.floor(Number(parsed.solo) || 0)),
+      h2h: Math.max(0, Math.floor(Number(parsed.h2h) || 0))
+    };
+  } catch (e) {
+    return { quick_round: 0, solo: 0, h2h: 0 };
+  }
+}
+
+function _writePendingGameCounts(counts) {
+  try {
+    const c = counts || { quick_round: 0, solo: 0, h2h: 0 };
+    if ((c.quick_round + c.solo + c.h2h) <= 0) {
+      localStorage.removeItem(PENDING_GAME_COUNTS_KEY);
+    } else {
+      localStorage.setItem(PENDING_GAME_COUNTS_KEY, JSON.stringify({
+        quick_round: Math.max(0, Math.floor(c.quick_round || 0)),
+        solo: Math.max(0, Math.floor(c.solo || 0)),
+        h2h: Math.max(0, Math.floor(c.h2h || 0))
+      }));
+    }
+  } catch (e) {}
+}
+
+function _normalizeGlobalGameStats(data) {
+  if (!data || typeof data !== 'object') return null;
+  const quick = Math.max(0, Number(data.quick_round_games) || 0);
+  const solo = Math.max(0, Number(data.solo_games) || 0);
+  const h2h = Math.max(0, Number(data.h2h_games) || 0);
+  const total = Math.max(quick + solo + h2h, Number(data.total_games) || 0);
+  return {
+    total_games: total,
+    quick_round_games: quick,
+    solo_games: solo,
+    h2h_games: h2h,
+    updated_at: data.updated_at || null
+  };
+}
+
+function _publicAnonHeaders() {
+  return {
+    'Content-Type': 'application/json',
+    'apikey': SUPABASE_KEY,
+    'Authorization': 'Bearer ' + SUPABASE_KEY
+  };
+}
+
+const gameStatsStore = {
+  getCachedStats() {
+    return _cachedGlobalGameStats;
+  },
+
+  async fetchGlobalStats(forceRefresh = false) {
+    if (!forceRefresh && _cachedGlobalGameStats) {
+      return { ok: true, ..._cachedGlobalGameStats };
+    }
+    if (!isSupabaseConfigured() || !isBrowserOnline()) {
+      return _cachedGlobalGameStats
+        ? { ok: true, cached: true, ..._cachedGlobalGameStats }
+        : { ok: false, offline: true, total_games: 0, quick_round_games: 0, solo_games: 0, h2h_games: 0 };
+    }
+    try {
+      const resp = await fetch(SUPABASE_URL + '/rest/v1/rpc/get_global_game_stats', {
+        method: 'POST',
+        headers: _publicAnonHeaders(),
+        body: '{}'
+      });
+      if (!resp.ok) {
+        return _cachedGlobalGameStats
+          ? { ok: true, cached: true, ..._cachedGlobalGameStats }
+          : { ok: false, error: 'rpc_error', httpStatus: resp.status };
+      }
+      const raw = await resp.json().catch(() => null);
+      const norm = _normalizeGlobalGameStats(raw);
+      if (!norm) {
+        return { ok: false, error: 'invalid_response' };
+      }
+      _cachedGlobalGameStats = norm;
+      return { ok: true, ...norm };
+    } catch (e) {
+      return _cachedGlobalGameStats
+        ? { ok: true, cached: true, ..._cachedGlobalGameStats }
+        : { ok: false, offline: true, error: 'network_error' };
+    }
+  },
+
+  async flushPendingCounts() {
+    if (!isSupabaseConfigured() || !isBrowserOnline()) return { flushed: 0 };
+    const pending = _readPendingGameCounts();
+    let flushed = 0;
+    for (const mode of ['quick_round', 'solo', 'h2h']) {
+      while ((pending[mode] || 0) > 0) {
+        try {
+          const resp = await fetch(SUPABASE_URL + '/rest/v1/rpc/increment_global_game_count', {
+            method: 'POST',
+            headers: _publicAnonHeaders(),
+            body: JSON.stringify({ p_mode: mode })
+          });
+          if (!resp.ok) return { flushed, stopped: true };
+          const raw = await resp.json().catch(() => null);
+          const norm = _normalizeGlobalGameStats(raw);
+          if (norm) _cachedGlobalGameStats = norm;
+          pending[mode] -= 1;
+          flushed += 1;
+          _writePendingGameCounts(pending);
+        } catch (e) {
+          return { flushed, stopped: true };
+        }
+      }
+    }
+    return { flushed };
+  },
+
+  async incrementGameCount(mode) {
+    if (!VALID_GAME_COUNT_MODES[mode]) {
+      return { ok: false, error: 'invalid_game_mode' };
+    }
+    if (!isSupabaseConfigured() || !isBrowserOnline()) {
+      const pending = _readPendingGameCounts();
+      pending[mode] = (pending[mode] || 0) + 1;
+      _writePendingGameCounts(pending);
+      return { ok: false, offline: true, queued: true };
+    }
+    try {
+      const resp = await fetch(SUPABASE_URL + '/rest/v1/rpc/increment_global_game_count', {
+        method: 'POST',
+        headers: _publicAnonHeaders(),
+        body: JSON.stringify({ p_mode: mode })
+      });
+      if (!resp.ok) {
+        const pending = _readPendingGameCounts();
+        pending[mode] = (pending[mode] || 0) + 1;
+        _writePendingGameCounts(pending);
+        return { ok: false, error: 'rpc_error', httpStatus: resp.status, queued: true };
+      }
+      const raw = await resp.json().catch(() => null);
+      const norm = _normalizeGlobalGameStats(raw);
+      if (norm) _cachedGlobalGameStats = norm;
+      this.flushPendingCounts().catch(() => {});
+      return { ok: true, ...(norm || {}) };
+    } catch (e) {
+      const pending = _readPendingGameCounts();
+      pending[mode] = (pending[mode] || 0) + 1;
+      _writePendingGameCounts(pending);
+      return { ok: false, offline: true, queued: true };
+    }
+  }
+};
+
 if (typeof window !== 'undefined') {
   window.syncStore = syncStore;
   window.mapolisUUID = mapolisUUID;
@@ -1560,10 +1722,11 @@ if (typeof window !== 'undefined') {
   window.notesStore = notesStore;
   window.h2hStore = h2hStore;
   window.friendStore = friendStore;
+  window.gameStatsStore = gameStatsStore;
   window.sanitizeAvatarSvgUrl = sanitizeAvatarSvgUrl;
   window.escapeAvatarHtml = escapeAvatarHtml;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { syncStore, mapolisUUID, mergeProfiles, submitRound, flushPendingRounds, getPendingRounds, ensureAuthSession, notesStore, h2hStore, friendStore, authedHeaders, isSupabaseConfigured, SUPABASE_URL, sanitizeAvatarSvgUrl, escapeAvatarHtml };
+  module.exports = { syncStore, mapolisUUID, mergeProfiles, submitRound, flushPendingRounds, getPendingRounds, ensureAuthSession, notesStore, h2hStore, friendStore, gameStatsStore, authedHeaders, isSupabaseConfigured, SUPABASE_URL, sanitizeAvatarSvgUrl, escapeAvatarHtml };
 }
 

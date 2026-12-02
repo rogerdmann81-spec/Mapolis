@@ -403,6 +403,7 @@ document.addEventListener('keydown', function(e) {
 
 
 var _adminCloudLoaded = false;
+var _adminGlobalGameStats = null;
 async function refreshCloudData() {
   console.log("[refreshCloudData] Starting Supabase sync...");
   try {
@@ -417,6 +418,18 @@ async function refreshCloudData() {
     }
   } catch (e) {
     console.error("[refreshCloudData] Failed to fetch profiles from cloud:", e);
+  }
+
+  try {
+    if (window.gameStatsStore && typeof window.gameStatsStore.fetchGlobalStats === "function") {
+      var gs = await window.gameStatsStore.fetchGlobalStats(true);
+      if (gs && gs.ok) {
+        _adminGlobalGameStats = gs;
+        console.log("[refreshCloudData] global_game_stats:", gs.total_games);
+      }
+    }
+  } catch (e) {
+    console.error("[refreshCloudData] Failed to fetch global_game_stats:", e);
   }
 
   try {
@@ -1207,8 +1220,11 @@ function adminBucket(dateArr, dataSource, mode) {
 }
 
 function renderAdminAnalytics(profiles) {
-  if (!profiles.length) return '<p style="text-align:center;color:var(--dim);padding:40px 20px;">No data yet.</p>';
-  var totalGames = profiles.reduce(function(a,p){ return a+(p.stats&&p.stats.gamesPlayed||0); }, 0);
+  if (!profiles.length && !_adminGlobalGameStats) return '<p style="text-align:center;color:var(--dim);padding:40px 20px;">No data yet.</p>';
+  var profileGames = profiles.reduce(function(a,p){ return a+(p.stats&&p.stats.gamesPlayed||0); }, 0);
+  var totalGames = (_adminGlobalGameStats && typeof _adminGlobalGameStats.total_games === 'number')
+    ? _adminGlobalGameStats.total_games
+    : profileGames;
   var totalAns   = profiles.reduce(function(a,p){ return a+(p.stats&&p.stats.totalAnswered||0); }, 0);
   var totalCorr  = profiles.reduce(function(a,p){ return a+(p.stats&&p.stats.totalCorrect||0); }, 0);
   var totalStars = profiles.reduce(function(a,p){ return a+(p.stats&&p.stats.cr||0); }, 0);
@@ -1240,7 +1256,7 @@ function renderAdminAnalytics(profiles) {
 
   return '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px;">'
     + adminBigCard('👥 Profiles', profiles.length)
-    + adminBigCard('🎮 Games', totalGames.toLocaleString())
+    + adminBigCard('🎮 Total Games', totalGames.toLocaleString())
     + adminBigCard('❓ Answered', totalAns.toLocaleString())
     + adminBigCard('🎯 Avg Acc', avgAcc+'%')
     + adminBigCard('📅 Today', activeToday)
@@ -1287,22 +1303,24 @@ function renderAdminBlockA(profiles) {
     if (h > 0) h2hActive++;
     else if (g > 0) soloOnly++;
   });
-  // gamesPlayed is the grand total of all completed matches (solo + h2h),
-  // so subtracting h2h matches gives an approximate solo count. If a future
-  // phase adds separate solo/h2h counters this becomes exact.
-  var soloTotal = Math.max(0, gamesTotal - h2hTotal);
-  var combined = h2hTotal + soloTotal;
-  var h2hPct = combined > 0 ? Math.round(h2hTotal / combined * 100) : 0;
+  var hasLiveGlobal = !!(_adminGlobalGameStats && typeof _adminGlobalGameStats.total_games === 'number');
+  var liveQuick = hasLiveGlobal ? (_adminGlobalGameStats.quick_round_games || 0) : 0;
+  var liveSolo = hasLiveGlobal ? (_adminGlobalGameStats.solo_games || 0) : Math.max(0, gamesTotal - h2hTotal);
+  var liveH2H = hasLiveGlobal ? (_adminGlobalGameStats.h2h_games || 0) : h2hTotal;
+  var liveTotal = hasLiveGlobal ? _adminGlobalGameStats.total_games : (liveSolo + liveH2H + liveQuick);
+  var h2hPct = liveTotal > 0 ? Math.round(liveH2H / liveTotal * 100) : 0;
 
   return '<div style="background:var(--bg-panel);border:1px solid var(--border);border-radius:14px;padding:14px;margin-bottom:12px;">'
-    + '<div style="font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px;">Play Mode Breakdown</div>'
+    + '<div style="font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px;">Play Mode Breakdown' + (hasLiveGlobal ? ' (Live Global Counter)' : '') + '</div>'
     + '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">'
-    + adminBigCard('⚔️ H2H Matches', h2hTotal.toLocaleString())
-    + adminBigCard('🎮 Solo Games', soloTotal.toLocaleString())
+    + adminBigCard('🌍 Global Total', liveTotal.toLocaleString())
+    + adminBigCard('⚡ Quick Rounds', liveQuick.toLocaleString())
+    + adminBigCard('🎮 Solo Games', liveSolo.toLocaleString())
+    + adminBigCard('⚔️ H2H Matches', liveH2H.toLocaleString())
     + adminBigCard('📊 H2H Ratio', h2hPct + '%')
     + adminBigCard('🟢 H2H Players', h2hActive + ' / ' + (h2hActive + soloOnly))
     + '</div>'
-    + '<div style="font-size:9px;color:var(--muted);margin-top:8px;line-height:1.5;">Solo total is derived: <code>gamesPlayed − h2h.matches</code>. Will upgrade to a true daily stacked bar chart once per-mode day history arrays exist.</div>'
+    + '<div style="font-size:9px;color:var(--muted);margin-top:8px;line-height:1.5;">Includes anonymous Quick Rounds, signed-in Solo games, and Head-to-Head matches from global counter.</div>'
     + '</div>';
 }
 

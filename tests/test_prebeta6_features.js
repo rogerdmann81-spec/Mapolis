@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v20'/, 'sw.js must be bumped to mapolis-cache-v20');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v21'/, 'sw.js must be bumped to mapolis-cache-v21');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1006,6 +1006,87 @@ test('Section 7: Solo timed mode uses a single non-repeating shuffled deck, ends
   assert.match(playHtml, /gr\.mode === 'timed' && gr\.endReason === 'time_up'[\s\S]{0,80}Time's Up!/, 'renderResults must label timer expiration clearly');
   assert.match(playHtml, /Deck Complete!/, 'renderResults must label full timed deck completion clearly');
 });
+
+test('Section 8: Quick Round option, temporary avatar, zero persistence/PII, Credits counter, Admin breakdown, gameStatsStore', async () => {
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'admin', 'index.html'), 'utf8');
+  const featSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'features-prebeta6.js'), 'utf8');
+  const schemaSql = fs.readFileSync(path.join(__dirname, '..', 'docs', 'supabase_schema.sql'), 'utf8');
+  const shared = require('../assets/shared.js');
+
+  // 1. UI hooks on s-profiles & s-credits
+  assert.match(playHtml, /id="btn-quick-round"/, 's-profiles must render Quick Round button');
+  assert.match(playHtml, /id="credits-total-games"/, 's-credits must include global total games counter element');
+
+  // 2. Quick Round zero-persistence & non-career stat guards
+  assert.match(playHtml, /function saveProfiles\(\)\s*\{\s*if\s*\(activeProfile\s*&&\s*activeProfile\.isQuickRound\)\s*return;/, 'saveProfiles must early-return for Quick Round');
+  assert.match(playHtml, /function startQuickRound\(/, 'startQuickRound must exist');
+  assert.match(playHtml, /function generateTempQuickAvatar\(/, 'generateTempQuickAvatar must exist');
+  assert.match(playHtml, /if\s*\(window\.activeProfile\s*&&\s*!window\.activeProfile\.isQuickRound\s*&&\s*q\s*&&\s*q\.id\)/, 'mastered tracking must skip Quick Round');
+  assert.match(playHtml, /if\s*\(profile\s*&&\s*!isH2H\s*&&\s*!isQuickRound\)/, 'renderResults must skip profile stats/badges/submitRound for Quick Round');
+  assert.match(playHtml, /incrementGameCount\('quick_round'\)/, 'renderResults must increment global quick_round count');
+  assert.match(playHtml, /incrementGameCount\('solo'\)/, 'renderResults must increment global solo count');
+  assert.match(playHtml, /incrementGameCount\('h2h'\)/, 'finishH2HMatch must increment global h2h count');
+  assert.match(playHtml, /id="btn-results-profiles"/, 'Quick Round results must offer Sign In / Switch Profile button');
+  assert.match(featSrc, /profile\.isQuickRound/, 'features-prebeta6 must block social/friends UI for Quick Round');
+
+  // 3. Admin global count & schema checks
+  assert.match(adminHtml, /_adminGlobalGameStats/, 'admin panel must track global game stats');
+  assert.match(adminHtml, /window\.gameStatsStore\.fetchGlobalStats/, 'admin cloud sync must fetch global game stats');
+  assert.match(adminHtml, /Quick Rounds/, 'admin Play Mode Breakdown must display Quick Rounds');
+  assert.match(schemaSql, /CREATE TABLE IF NOT EXISTS (?:public\.)?global_game_stats/, 'schema must define global_game_stats');
+  assert.match(schemaSql, /increment_global_game_count/, 'schema must define increment_global_game_count RPC');
+  assert.match(schemaSql, /get_global_game_stats/, 'schema must define get_global_game_stats RPC');
+
+  // 4. gameStatsStore runtime unit checks (anon-only headers, mode validation, offline queue)
+  assert.ok(shared.gameStatsStore, 'shared.js must export gameStatsStore');
+  const invalidRes = await shared.gameStatsStore.incrementGameCount('invalid_mode');
+  assert.equal(invalidRes.ok, false);
+  assert.equal(invalidRes.error, 'invalid_game_mode');
+
+  // Offline queueing without localStorage profile writes
+  const lsStore = {};
+  const origLs = global.localStorage;
+  const origFetch = global.fetch;
+  const origNav = global.navigator;
+  try {
+    global.localStorage = {
+      getItem: (k) => (k in lsStore ? lsStore[k] : null),
+      setItem: (k, v) => { lsStore[k] = String(v); },
+      removeItem: (k) => { delete lsStore[k]; }
+    };
+    Object.defineProperty(global, 'navigator', { value: { onLine: false }, configurable: true });
+    const qRes = await shared.gameStatsStore.incrementGameCount('quick_round');
+    assert.equal(qRes.queued, true);
+    assert.deepEqual(JSON.parse(lsStore.mapolis_pending_game_counts), { quick_round: 1, solo: 0, h2h: 0 });
+    assert.equal(lsStore.nsg_profiles, undefined, 'Quick Round must never touch nsg_profiles');
+
+    // Online flush sends anon-only request (no auth_uid or player_id) and clears queue
+    Object.defineProperty(global, 'navigator', { value: { onLine: true }, configurable: true });
+    const calls = [];
+    global.fetch = async (url, opts) => {
+      calls.push({ url, opts });
+      return {
+        ok: true,
+        json: async () => ({ total_games: 115, quick_round_games: 1, solo_games: 42, h2h_games: 72 })
+      };
+    };
+    const flushRes = await shared.gameStatsStore.flushPendingCounts();
+    assert.equal(flushRes.flushed, 1);
+    assert.equal(lsStore.mapolis_pending_game_counts, undefined);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/rest\/v1\/rpc\/increment_global_game_count$/);
+    assert.equal(calls[0].opts.body, JSON.stringify({ p_mode: 'quick_round' }));
+    assert.equal(calls[0].opts.headers.apikey, calls[0].opts.headers.Authorization.replace('Bearer ', ''));
+  } finally {
+    global.localStorage = origLs;
+    global.fetch = origFetch;
+    if (origNav !== undefined) {
+      Object.defineProperty(global, 'navigator', { value: origNav, configurable: true });
+    }
+  }
+});
+
 
 
 

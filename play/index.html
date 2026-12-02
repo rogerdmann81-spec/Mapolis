@@ -176,6 +176,30 @@
 
   </div>
 
+  <div class="quick-round-wrap">
+
+    <button type="button" class="quick-round-btn" id="btn-quick-round">
+
+      <span class="quick-round-left">
+
+        <span class="quick-round-ico">⚡</span>
+
+        <span>
+
+          <div class="quick-round-title">Quick Round</div>
+
+          <div class="quick-round-sub">Jump right into Solo Mode · No sign-in needed</div>
+
+        </span>
+
+      </span>
+
+      <span class="quick-round-go">Play →</span>
+
+    </button>
+
+  </div>
+
   <div class="prof-grid" id="prof-grid"></div>
 
 </div>
@@ -408,6 +432,16 @@
 
     <div class="credits-page-title">Credits &amp; Acknowledgments</div>
     <p class="credits-page-sub">Mapolis is built with care using open-source tools, public domain data, and the work of talented artists and educators.</p>
+
+    <!-- COMMUNITY -->
+    <div class="credits-heading">🌍 Community</div>
+    <div class="credits-community-card" id="credits-community-card">
+      <div>
+        <div class="credits-comm-label">Total Games Played</div>
+        <div class="credits-comm-sub">Across Quick Rounds, Solo games &amp; Head-to-Head matches</div>
+      </div>
+      <div class="credits-comm-val" id="credits-total-games">—</div>
+    </div>
 
     <!-- ACADEMIC STANDARDS -->
     <div class="credits-heading">📚 Academic Standards</div>
@@ -1103,6 +1137,8 @@ function triggerScreenRefresh(screenId) {
     renderFriendsScreen(true);
   } else if (screenId === 's-atlas' && typeof renderAtlasScreen === 'function') {
     renderAtlasScreen();
+  } else if (screenId === 's-credits' && typeof refreshCreditsCommunityStats === 'function') {
+    refreshCreditsCommunityStats();
   }
 }
 
@@ -1362,7 +1398,7 @@ function initApp() {
           changed = true;
           if (currentScreen === 's-profiles') renderProfileGrid();
           const aid = localStorage.getItem(ACTIVE_KEY);
-          if (aid) {
+          if (aid && !(activeProfile && activeProfile.isQuickRound)) {
             activeProfile = allProfiles.find(p => p.id === aid) || null;
             if (activeProfile && typeof updateAvatarBars === 'function') updateAvatarBars();
           }
@@ -1371,7 +1407,7 @@ function initApp() {
       allProfiles.forEach(function(p) {
         if (!p.auth_uid) { p.auth_uid = authUid; changed = true; }
       });
-      if (changed) saveProfiles();
+      if (changed && !(activeProfile && activeProfile.isQuickRound)) saveProfiles();
     }).catch(function(err) {
       console.warn('[initApp] signInAnonymous failed, continuing offline:', err);
       loadProfiles();
@@ -1389,6 +1425,9 @@ function initApp() {
   const letsGo = document.getElementById('btn-letsgo');
 
   if (letsGo) letsGo.addEventListener('click', () => go('s-profiles'));
+
+  const quickRoundBtn = document.getElementById('btn-quick-round');
+  if (quickRoundBtn) quickRoundBtn.addEventListener('click', startQuickRound);
 
   // Delegated listeners for [data-go], [data-action], and image error fallbacks
   document.addEventListener('click', function(e) {
@@ -1428,7 +1467,9 @@ function initApp() {
 
   const setupAva = document.getElementById('setup-ava');
 
-  if (setupAva) setupAva.addEventListener('click', () => go('s-profile'));
+  if (setupAva) setupAva.addEventListener('click', () => {
+    if (!window.activeProfile || !window.activeProfile.isQuickRound) go('s-profile');
+  });
 
   window.addEventListener('online', updateOnlineStatus);
 
@@ -1663,6 +1704,7 @@ function recordStarPurchase(profile, cost, itemType, itemId) {
 }
 
 function saveProfiles() {
+  if (activeProfile && activeProfile.isQuickRound) return;
 
   if (activeProfile && !activeProfile.updatedAt) {
     activeProfile.updatedAt = new Date().toISOString();
@@ -1682,6 +1724,79 @@ function saveProfiles() {
 
   }
 
+}
+
+function generateTempQuickAvatar() {
+  const fallbackEmojis = ['🧭', '🌍', '🗺️', '🏔️', '⛵', '🦊'];
+  const face = fallbackEmojis[Math.floor(Math.random() * fallbackEmojis.length)];
+  let svg = '';
+  try {
+    if (typeof FS !== 'undefined' && FS) {
+      let types = Object.keys(FS).filter(function(fk) {
+        return typeof isAvatarTypeLocked !== 'function' || !isAvatarTypeLocked(fk);
+      });
+      if (!types.length) types = Object.keys(FS);
+      const typeKey = types[Math.floor(Math.random() * types.length)];
+      const sh = FS[typeKey];
+      if (sh && typeof sh.svg === 'function') {
+        const cats = (typeof sh.cats === 'function') ? sh.cats() : [];
+        const state = Object.assign({}, sh.def && sh.def.s, sh.def && sh.def.c);
+        cats.forEach(function(cat) {
+          if (cat.i && cat.i.length > 0) {
+            state[cat.p] = cat.i[Math.floor(Math.random() * cat.i.length)];
+          }
+        });
+        if (sh.pals) {
+          Object.keys(sh.pals).forEach(function(palKey) {
+            const palList = sh.pals[palKey];
+            if (palList && palList.length > 0) {
+              state[palKey + 'Color'] = palList[Math.floor(Math.random() * palList.length)];
+            }
+          });
+        }
+        const rawSvg = sh.svg(state);
+        const candidate = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(rawSvg);
+        svg = _safeAvaSvg(candidate) || '';
+      }
+    }
+  } catch (e) {
+    svg = '';
+  }
+  return { face: face, svg: svg };
+}
+
+function createQuickRoundProfile() {
+  return {
+    id: 'quick_round_temp_' + Date.now().toString(36),
+    handle: 'Quick Player',
+    isQuickRound: true,
+    localOnly: true,
+    avatar: generateTempQuickAvatar(),
+    stats: { mastered: {} }
+  };
+}
+
+function startQuickRound() {
+  if (typeof AudioMgr !== 'undefined' && AudioMgr.slideIn) AudioMgr.slideIn();
+  const qp = createQuickRoundProfile();
+  activeProfile = qp;
+  window.activeProfile = qp;
+  go('s-setup');
+}
+
+async function refreshCreditsCommunityStats() {
+  const valEl = document.getElementById('credits-total-games');
+  if (!valEl || typeof window.gameStatsStore === 'undefined') return;
+  const cached = window.gameStatsStore.getCachedStats ? window.gameStatsStore.getCachedStats() : null;
+  if (cached && typeof cached.total_games === 'number') {
+    valEl.textContent = cached.total_games.toLocaleString();
+  }
+  try {
+    const res = await window.gameStatsStore.fetchGlobalStats(true);
+    if (res && res.ok && typeof res.total_games === 'number') {
+      valEl.textContent = res.total_games.toLocaleString();
+    }
+  } catch (e) {}
 }
 
 function renderProfileGrid() {
@@ -7800,6 +7915,7 @@ function startH2HMatch() {
   _h2h.ratingDelta = 0;
   _h2h.starsEarned = 0;
   _h2h._oppDiscAlerted = false;
+  _h2h._gameCounted = false;
   _h2h.startedAt = Date.now();
 
   // Reset live question card and remove any old countdown banners
@@ -8328,6 +8444,11 @@ function finishH2HMatch() {
     };
     profile.updatedAt = new Date().toISOString();
     try { if (typeof saveProfiles === 'function') saveProfiles(); } catch(e) {}
+  }
+
+  if (!_h2h._gameCounted && window.gameStatsStore && (!profile || !window.MapolisCompliance || window.MapolisCompliance.isCloudSyncAllowed(profile))) {
+    _h2h._gameCounted = true;
+    window.gameStatsStore.incrementGameCount('h2h');
   }
 
   // Snapshot game results so the Stats button on the H2H results screen
@@ -9348,7 +9469,7 @@ function handleGameClick(lon, lat, event) {
       _game.mistakes[q.id]--;
       if (_game.mistakes[q.id] <= 0) delete _game.mistakes[q.id];
     }
-    if (window.activeProfile && q && q.id) {
+    if (window.activeProfile && !window.activeProfile.isQuickRound && q && q.id) {
       if (!activeProfile.stats) activeProfile.stats = {};
       if (!activeProfile.stats.mastered) activeProfile.stats.mastered = {};
       activeProfile.stats.mastered[q.id] = true;
@@ -9866,10 +9987,11 @@ function renderGlobePage() {
   html += '<div class="gp-sub">Tap a continent on the globe</div>';
   html += '<div class="gp-globe-wrap" id="gp-globe-wrap"></div>';
   const _gpProf = window.activeProfile;
-  const _gpSyncStatus = (_gpProf && window.MapolisCompliance)
+  const _isQuickRound = !!(_gpProf && _gpProf.isQuickRound);
+  const _gpSyncStatus = (_gpProf && !_isQuickRound && window.MapolisCompliance)
     ? window.MapolisCompliance.getCloudSyncStatus(_gpProf)
     : 'allowed';
-  if (_gpProf && (_gpSyncStatus === 'local_only' || _gpSyncStatus === 'pending_consent' || (!_gpProf.parentEmail && !_gpProf.parent_email))) {
+  if (_gpProf && !_isQuickRound && (_gpSyncStatus === 'local_only' || _gpSyncStatus === 'pending_consent' || (!_gpProf.parentEmail && !_gpProf.parent_email))) {
     const _gpAge = _gpProf.birthYear ? computeAgeFromBirthYear(_gpProf.birthYear) : null;
     const _gpUnder18 = (_gpAge === null || _gpAge < CONSENT_AGE_THRESHOLD);
     const _gpIcon = _gpSyncStatus === 'pending_consent' ? '⏳' : (_gpSyncStatus === 'local_only' ? '📱' : (_gpUnder18 ? '🛡️' : '✉️'));
@@ -9891,10 +10013,14 @@ function renderGlobePage() {
   }
   html += '<div class="gp-actions">';
   html += '<button class="gp-btn" id="gp-btn-globe"><span class="gp-btn-ico">🌍</span>Globe</button>';
-  html += '<button class="gp-btn" id="gp-btn-h2h"><span class="gp-btn-ico">⚔️</span>Head to Head</button>';
+  if (!_isQuickRound) {
+    html += '<button class="gp-btn" id="gp-btn-h2h"><span class="gp-btn-ico">⚔️</span>Head to Head</button>';
+  }
   html += '</div>';
   html += '<div style="display:flex;gap:8px;justify-content:center;width:100%;max-width:340px;">';
-  html += '<button class="gp-lb" id="gp-lb" style="flex:1;">🏆 Leaderboard</button>';
+  if (!_isQuickRound) {
+    html += '<button class="gp-lb" id="gp-lb" style="flex:1;">🏆 Leaderboard</button>';
+  }
   html += '<button class="gp-lb" id="gp-atlas" style="flex:1;">📖 World Atlas</button>';
   html += '</div>';
   html += '<div class="gp-foot">Gnapoley · Mapolis</div>';
@@ -9927,14 +10053,22 @@ function renderGlobePage() {
     });
   }
   const backBtn = document.getElementById('gp-back');
-  if (backBtn) backBtn.addEventListener('click', () => { if (typeof AudioMgr !== 'undefined' && AudioMgr.bubble) AudioMgr.bubble(); go('s-profiles'); });
+  if (backBtn) backBtn.addEventListener('click', () => {
+    if (typeof AudioMgr !== 'undefined' && AudioMgr.bubble) AudioMgr.bubble();
+    if (_isQuickRound) {
+      activeProfile = null;
+      window.activeProfile = null;
+    }
+    go('s-profiles');
+  });
 
   const avaBtn = document.getElementById('gp-ava');
   if (avaBtn) {
     var _gp = window.activeProfile;
     var _av = _gp && _gp.avatar;
-    if (_av && _av.svg) {
-      avaBtn.innerHTML = '<img src="' + _av.svg + '" style="width:100%;height:100%;border-radius:50%">';
+    const safeGpSvg = _safeAvaSvg(_av && _av.svg);
+    if (safeGpSvg) {
+      avaBtn.innerHTML = '<img src="' + escHtml(safeGpSvg) + '" style="width:100%;height:100%;border-radius:50%">';
       avaBtn.style.padding = '0';
       avaBtn.style.overflow = 'hidden';
     } else if (_av && _av.face) {
@@ -9942,7 +10076,12 @@ function renderGlobePage() {
     } else {
       avaBtn.textContent = '🧑';
     }
-    avaBtn.addEventListener('click', () => go('s-profile'));
+    if (_isQuickRound) {
+      avaBtn.style.cursor = 'default';
+      avaBtn.title = 'Temporary Quick Round Avatar';
+    } else {
+      avaBtn.addEventListener('click', () => go('s-profile'));
+    }
   }
 
   const gBtn = document.getElementById('gp-btn-globe');
@@ -10036,8 +10175,9 @@ function renderSetupSubPage(viewKey) {
   html += `<span class="setup-hero-label">${viewName}</span>`;
   html += '</div>';
   const _profile = window.activeProfile;
-  const _titleText = (_profile ? getProfileTitle(_profile) : null) || 'Explorer';
-  const _titleColor = (_profile ? getProfileTitleColor(_profile) : null) || '#8899bb';
+  const _isQuickRoundSetup = !!(_profile && _profile.isQuickRound);
+  const _titleText = _isQuickRoundSetup ? 'Quick Round' : ((_profile ? getProfileTitle(_profile) : null) || 'Explorer');
+  const _titleColor = _isQuickRoundSetup ? '#93c5fd' : ((_profile ? getProfileTitleColor(_profile) : null) || '#8899bb');
   html += `<div class="setup-hero-rank" style="color:${_titleColor};border-color:${_titleColor}33">${_titleText}</div>`;
   html += '</div>';
   html += '</div>';
@@ -10174,7 +10314,13 @@ function renderSetupSubPage(viewKey) {
   controls.innerHTML = html;
 
   const heroAva = document.getElementById('setup-hero-ava');
-  if (heroAva) heroAva.addEventListener('click', () => go('s-profile'));
+  if (heroAva) {
+    if (window.activeProfile && window.activeProfile.isQuickRound) {
+      heroAva.style.cursor = 'default';
+    } else {
+      heroAva.addEventListener('click', () => go('s-profile'));
+    }
+  }
 
   updateAvatarBars();
 
@@ -10720,6 +10866,7 @@ function updateTopBarRankBadge() {
     if (id === 's-leaderboard') refreshLeaderboard();
     if (id === 's-friends' && typeof renderFriendsScreen === 'function') renderFriendsScreen(true);
     if (id === 's-atlas' && typeof renderAtlasScreen === 'function') renderAtlasScreen();
+    if (id === 's-credits' && typeof refreshCreditsCommunityStats === 'function') refreshCreditsCommunityStats();
     if (id === 's-setup') updateTopBarRankBadge();
     if (window.MapolisPreBeta6) {
       if (id === 's-setup' || id === 's-profile') {
@@ -10743,6 +10890,10 @@ window.addEventListener('online', () => {
 
   syncStore.processQueue();
 
+  if (window.gameStatsStore && typeof window.gameStatsStore.flushPendingCounts === 'function') {
+    window.gameStatsStore.flushPendingCounts();
+  }
+
 });
 
 window.addEventListener('offline', () => {
@@ -10756,7 +10907,12 @@ window.addEventListener('offline', () => {
 
   if (navigator.onLine && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
 
-    setTimeout(() => syncStore.processQueue(), 2000);
+    setTimeout(() => {
+      syncStore.processQueue();
+      if (window.gameStatsStore && typeof window.gameStatsStore.flushPendingCounts === 'function') {
+        window.gameStatsStore.flushPendingCounts();
+      }
+    }, 2000);
 
   }
 
@@ -11219,11 +11375,13 @@ function renderResults() {
   let newBadges = [];
   let newAccs = [];
   const isH2H = gr.mode === 'h2h';
+  const isQuickRound = !!(profile && profile.isQuickRound);
+  const didPlayCards = (gr.endReason !== 'quit') || ((gr.correct + gr.wrong) > 0);
 
-  // For H2H, finishH2HMatch() has already updated profile.stats.h2h, cr/stars,
-  // and called saveProfiles(). Running updateProfileStats here would double-bank
-  // CR and incorrectly attribute the match as a solo game. Skip entirely.
-  if (profile && !isH2H) {
+  // Quick Round stays strictly ephemeral: zero localStorage profile writes,
+  // zero Supabase profile/round/card PII sync, and zero badge/bank updates.
+  // For H2H, finishH2HMatch() already updated profile.stats.h2h and counted H2H.
+  if (profile && !isH2H && !isQuickRound) {
     crInfo = updateProfileStats(profile, gr);
     newBadges = checkBadges(profile, gr);
     newAccs = checkAccessories(profile);
@@ -11268,6 +11426,16 @@ function renderResults() {
     }
   }
 
+  // Increment anonymous global game counter once per completed solo / quick round
+  if (!isH2H && !gr._gameCounted && didPlayCards && window.gameStatsStore) {
+    gr._gameCounted = true;
+    if (isQuickRound) {
+      window.gameStatsStore.incrementGameCount('quick_round');
+    } else if (profile && (!window.MapolisCompliance || window.MapolisCompliance.isCloudSyncAllowed(profile))) {
+      window.gameStatsStore.incrementGameCount('solo');
+    }
+  }
+
   const total = gr.correct + gr.wrong;
   const pct = total > 0 ? Math.round(gr.correct / total * 100) : 0;
   const avgSpeed = gr.answerTimes.length > 0
@@ -11306,8 +11474,9 @@ function renderResults() {
         ? "Time's Up!"
         : (gr.mode === 'timed' ? 'Deck Complete!' : 'Game Complete!');
     const cardSummary = gr.totalCards ? ` · ${total} / ${gr.totalCards} Cards` : '';
+    const roundPrefix = isQuickRound ? 'Quick Round · ' : '';
     html += `<div style="text-align:center;margin-bottom:8px;">
-      <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.15em;">${continentLabel} · ${modeLabel}${cardSummary}</div>
+      <div style="font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.15em;">${roundPrefix}${continentLabel} · ${modeLabel}${cardSummary}</div>
       <h2 style="font-family:'Fredoka One',sans-serif;font-size:22px;color:#fff;margin-top:4px;">${soloHeadline}</h2>
     </div>`;
   }
@@ -11318,16 +11487,22 @@ function renderResults() {
     ? `<img src="${escHtml(_avaSrc)}" style="width:100%;height:100%;border-radius:50%;display:block;">`
     : `<div style="width:100%;height:100%;border-radius:50%;background:var(--bg-panel);display:flex;align-items:center;justify-content:center;font-size:56px;">${_avaFace}</div>`;
 
-  html += `<div style="display:flex;justify-content:center;margin:4px 0 2px;">
-    <button id="btn-results-profile" aria-label="Profile" style="width:130px;height:130px;border-radius:50%;border:3px solid ${titleColor};background:var(--bg-panel);padding:0;overflow:hidden;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.4);">${_avaInner}</button>
-  </div>`;
+  if (isQuickRound) {
+    html += `<div style="display:flex;justify-content:center;margin:4px 0 2px;">
+      <div aria-label="Temporary Avatar" style="width:130px;height:130px;border-radius:50%;border:3px solid #5b8fff;background:var(--bg-panel);padding:0;overflow:hidden;box-shadow:0 4px 18px rgba(0,0,0,.4);">${_avaInner}</div>
+    </div>`;
+  } else {
+    html += `<div style="display:flex;justify-content:center;margin:4px 0 2px;">
+      <button id="btn-results-profile" aria-label="Profile" style="width:130px;height:130px;border-radius:50%;border:3px solid ${titleColor};background:var(--bg-panel);padding:0;overflow:hidden;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.4);">${_avaInner}</button>
+    </div>`;
+  }
 
   html += `<div style="text-align:center;margin:4px 0;">
     <div style="font-family:'Space Mono',monospace;font-size:32px;font-weight:700;color:#ffe135;">⭐ ${gr.score.toLocaleString()}</div>
     <div style="font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;">Stars Earned</div>
   </div>`;
 
-  if (profile && crInfo.crGain > 0) {
+  if (!isQuickRound && profile && crInfo.crGain > 0) {
     const arrow = crInfo.crGain > 0 ? '▲' : '';
     html += `<div style="text-align:center;margin:6px 0;padding:10px;background:var(--bg-panel);border:1px solid var(--border);border-radius:14px;">
       <div style="font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:4px;">⭐ Star Bank</div>
@@ -11455,7 +11630,7 @@ function renderResults() {
     html += `</div></div>`;
   }
 
-  if (profile && (profile.stats.cr || 0) >= 150) {
+  if (!isQuickRound && profile && (profile.stats.cr || 0) >= 150) {
     const affordable = ANIMAL_PRESERVE.filter(a => !((profile.accessories||[]).includes(a.id)) && (profile.stats.cr||0) >= a.cost).length;
     if (affordable > 0) {
       html += `<div style="margin-top:8px;padding:10px;background:var(--bg-panel);border:1px solid rgba(91,143,255,.2);border-radius:14px;text-align:center;">
@@ -11485,8 +11660,9 @@ function renderResults() {
     html += `</div></div>`;
   }
 
-  html += `<div style="display:flex;justify-content:center;margin-top:14px;">
+  html += `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:14px;">
     <button id="btn-results-play" class="btn-yellow" style="font-family:'Fredoka One',sans-serif;font-size:17px;padding:16px 64px;min-width:260px;">${isH2H ? 'Back to Match Results' : 'Play Again'}</button>
+    ${isQuickRound ? `<button id="btn-results-profiles" style="background:none;border:1px solid var(--border);border-radius:var(--pill);padding:10px 22px;color:var(--dim);font-size:12px;font-weight:700;cursor:pointer;">Sign In / Switch Profile</button>` : ''}
   </div>`;
 
   root.innerHTML = html;
@@ -11508,6 +11684,13 @@ function renderResults() {
 
   document.getElementById('btn-results-play')?.addEventListener('click', () => {
     go(isH2H ? 's-h2h-results' : 's-setup');
+  });
+  document.getElementById('btn-results-profiles')?.addEventListener('click', () => {
+    if (isQuickRound) {
+      activeProfile = null;
+      window.activeProfile = null;
+    }
+    go('s-profiles');
   });
   document.getElementById('btn-results-profile')?.addEventListener('click', () => go('s-profile'));
 
@@ -12472,12 +12655,12 @@ function showRankUpBanner(newRank, color) {
 (function patchEndGameCelebration() {
   var _origEnd = endGame;
   endGame = function() {
-    if (!_game) { _origEnd(); return; }
+    if (!_game) { _origEnd.apply(this, arguments); return; }
 
     var total = _game.correct + _game.wrong;
     var accuracy = total > 0 ? _game.correct / total : 0;
 
-    _origEnd();
+    _origEnd.apply(this, arguments);
 
     if (accuracy >= 0.9 && total >= 5) {
       setTimeout(function() { fireConfetti(60); }, 500);
@@ -12493,13 +12676,14 @@ function showRankUpBanner(newRank, color) {
 
   renderResults = function() {
     var profile = window.activeProfile;
-    var oldTitle = profile ? getProfileTitle(profile) : '';
+    var skipRank = !!(profile && profile.isQuickRound);
+    var oldTitle = (!skipRank && profile) ? getProfileTitle(profile) : '';
 
     _origRenderResults();
 
-    var newTitle = profile ? getProfileTitle(profile) : '';
-    var newTitleColor = profile ? getProfileTitleColor(profile) : '#8899bb';
-    if (newTitle && oldTitle && newTitle !== oldTitle) {
+    var newTitle = (!skipRank && profile) ? getProfileTitle(profile) : '';
+    var newTitleColor = (!skipRank && profile) ? getProfileTitleColor(profile) : '#8899bb';
+    if (!skipRank && newTitle && oldTitle && newTitle !== oldTitle) {
       setTimeout(function() {
         showRankUpBanner(newTitle, newTitleColor);
       }, 800);

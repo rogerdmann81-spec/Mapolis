@@ -963,8 +963,8 @@
     var rootEl = document.getElementById('friends-root');
     if (!rootEl) return;
     var profile = getActiveProfile();
-    if (!profile) {
-      rootEl.innerHTML = '<div style="padding:40px 20px;text-align:center;color:var(--dim);">Select a profile first to play with friends.</div>';
+    if (!profile || profile.isQuickRound) {
+      rootEl.innerHTML = '<div style="padding:40px 20px;text-align:center;color:var(--dim);">Select or create a profile first to play with friends.</div>';
       return;
     }
 
@@ -1636,7 +1636,7 @@
   var _activeFriendBannerSenderId = null;
 
   function canShowSocialPopupForProfile(profile) {
-    if (!profile || !profile.id) return false;
+    if (!profile || !profile.id || profile.isQuickRound) return false;
     if (window.MapolisCompliance && typeof window.MapolisCompliance.canReceiveSocialPopups === 'function') {
       return window.MapolisCompliance.canReceiveSocialPopups(profile);
     }

@@ -204,3 +204,88 @@ CREATE POLICY "Users can update own profile" ON profiles
 
 CREATE POLICY "Users can insert own profile" ON profiles
     FOR INSERT WITH CHECK (auth_uid = auth.uid());
+
+-- ============================================================================
+-- GLOBAL ANONYMOUS GAME PLAY COUNTERS (Zero PII)
+-- Tracks aggregate games played across quick_round, solo, and h2h modes.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS global_game_stats (
+    id text PRIMARY KEY CHECK (id = 'global'),
+    quick_round_games bigint NOT NULL DEFAULT 0 CHECK (quick_round_games >= 0),
+    solo_games bigint NOT NULL DEFAULT 0 CHECK (solo_games >= 0),
+    h2h_games bigint NOT NULL DEFAULT 0 CHECK (h2h_games >= 0),
+    total_games bigint NOT NULL DEFAULT 0 CHECK (total_games >= 0),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE global_game_stats ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE global_game_stats FROM anon, authenticated;
+GRANT SELECT ON TABLE global_game_stats TO anon, authenticated;
+
+CREATE POLICY "Public can read global game stats"
+    ON global_game_stats FOR SELECT
+    TO anon, authenticated
+    USING (id = 'global');
+
+CREATE OR REPLACE FUNCTION increment_global_game_count(p_mode text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_row global_game_stats%ROWTYPE;
+BEGIN
+    IF p_mode NOT IN ('quick_round', 'solo', 'h2h') THEN
+        RAISE EXCEPTION 'invalid_game_mode: %', COALESCE(p_mode, 'null');
+    END IF;
+
+    INSERT INTO global_game_stats (id) VALUES ('global') ON CONFLICT (id) DO NOTHING;
+
+    UPDATE global_game_stats
+    SET
+        quick_round_games = quick_round_games + CASE WHEN p_mode = 'quick_round' THEN 1 ELSE 0 END,
+        solo_games        = solo_games        + CASE WHEN p_mode = 'solo' THEN 1 ELSE 0 END,
+        h2h_games         = h2h_games         + CASE WHEN p_mode = 'h2h' THEN 1 ELSE 0 END,
+        total_games       = (quick_round_games + CASE WHEN p_mode = 'quick_round' THEN 1 ELSE 0 END)
+                          + (solo_games        + CASE WHEN p_mode = 'solo' THEN 1 ELSE 0 END)
+                          + (h2h_games         + CASE WHEN p_mode = 'h2h' THEN 1 ELSE 0 END),
+        updated_at        = now()
+    WHERE id = 'global'
+    RETURNING * INTO v_row;
+
+    RETURN jsonb_build_object(
+        'total_games', v_row.total_games,
+        'quick_round_games', v_row.quick_round_games,
+        'solo_games', v_row.solo_games,
+        'h2h_games', v_row.h2h_games,
+        'updated_at', v_row.updated_at
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION increment_global_game_count(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION increment_global_game_count(text) TO anon, authenticated;
+
+CREATE OR REPLACE FUNCTION get_global_game_stats()
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+    SELECT jsonb_build_object(
+        'total_games', total_games,
+        'quick_round_games', quick_round_games,
+        'solo_games', solo_games,
+        'h2h_games', h2h_games,
+        'updated_at', updated_at
+    )
+    FROM global_game_stats
+    WHERE id = 'global';
+$$;
+
+REVOKE ALL ON FUNCTION get_global_game_stats() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION get_global_game_stats() TO anon, authenticated;
+

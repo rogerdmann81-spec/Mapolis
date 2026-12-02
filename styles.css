@@ -356,6 +356,38 @@ overflow-y:auto; overflow-x:hidden;
   font-size:11.5px; color:var(--dim); line-height:1.6;
 }
 
+.credits-community-card {
+  background:linear-gradient(135deg, rgba(59,110,248,.16), rgba(34,209,122,.08));
+  border:1px solid rgba(91,143,255,.35);
+  border-radius:14px;
+  padding:14px 16px;
+  margin:8px 0 4px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+}
+.credits-comm-label {
+  font-family:'Nunito',sans-serif;
+  font-size:13px;
+  font-weight:900;
+  color:#fff;
+  margin-bottom:3px;
+}
+.credits-comm-sub {
+  font-size:11px;
+  color:var(--dim);
+  line-height:1.4;
+}
+.credits-comm-val {
+  font-family:'Space Mono',monospace;
+  font-size:24px;
+  font-weight:700;
+  color:var(--yellow);
+  flex-shrink:0;
+  text-align:right;
+}
+
 /* Solidarity & Human Dignity screen */
 #s-solidarity { background:var(--bg-deep); }
 .title-monarch-btn:hover { transform:scale(1.12); }
@@ -491,6 +523,71 @@ display:none;
 }
 
 .sm-logo img { width:100%; height:100%; object-fit:cover; }
+
+.quick-round-wrap {
+  width:100%;
+  margin-bottom:14px;
+}
+.quick-round-btn {
+  width:100%;
+  background:linear-gradient(135deg, rgba(59,110,248,.26), rgba(34,209,122,.14));
+  border:1.5px solid rgba(91,143,255,.45);
+  border-radius:18px;
+  padding:15px 18px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  color:#fff;
+  cursor:pointer;
+  text-align:left;
+  transition:all .22s ease;
+  box-shadow:0 6px 20px rgba(0,0,0,.25);
+}
+.quick-round-btn:hover {
+  border-color:var(--yellow);
+  transform:translateY(-2px);
+  box-shadow:0 10px 26px rgba(59,110,248,.28);
+}
+.quick-round-btn:active { transform:scale(.98); }
+.quick-round-left {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+}
+.quick-round-ico {
+  width:44px;
+  height:44px;
+  border-radius:50%;
+  background:rgba(255,225,53,.14);
+  border:1.5px solid rgba(255,225,53,.45);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:22px;
+  flex-shrink:0;
+}
+.quick-round-title {
+  font-family:'Fredoka One',sans-serif;
+  font-size:18px;
+  color:#fff;
+  line-height:1.15;
+}
+.quick-round-sub {
+  font-size:11.5px;
+  color:#cbd5e1;
+  margin-top:2px;
+  line-height:1.3;
+}
+.quick-round-go {
+  font-family:'Nunito',sans-serif;
+  font-size:13px;
+  font-weight:900;
+  color:var(--yellow);
+  flex-shrink:0;
+  white-space:nowrap;
+}
 
 .prof-grid {
 
