@@ -289,3 +289,89 @@ $$;
 REVOKE ALL ON FUNCTION get_global_game_stats() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION get_global_game_stats() TO anon, authenticated;
 
+-- ============================================================================
+-- Local Profile Card Sign-In Gate RPCs
+-- Checks owned profile password presence without exposing password_hash,
+-- and allows legacy passwordless accounts to set an initial password once.
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.get_owned_profile_auth_flags(p_player_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_auth_uid uuid := auth.uid();
+    v_has_pw boolean;
+    v_has_email boolean;
+BEGIN
+    IF v_auth_uid IS NULL THEN
+        RAISE EXCEPTION 'Not authenticated';
+    END IF;
+
+    SELECT (password_hash IS NOT NULL), (parent_email IS NOT NULL)
+    INTO v_has_pw, v_has_email
+    FROM public.profiles
+    WHERE player_id = p_player_id
+      AND auth_uid = v_auth_uid;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object(
+            'owned', false,
+            'has_password', true,
+            'has_email', false
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'owned', true,
+        'has_password', COALESCE(v_has_pw, false),
+        'has_email', COALESCE(v_has_email, false)
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_owned_profile_auth_flags(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_owned_profile_auth_flags(uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.set_initial_password(p_player_id uuid, p_password_hash text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_auth_uid uuid := auth.uid();
+    v_updated uuid;
+BEGIN
+    IF v_auth_uid IS NULL THEN
+        RAISE EXCEPTION 'Not authenticated';
+    END IF;
+
+    IF p_password_hash IS NULL OR length(trim(p_password_hash)) < 16 THEN
+        RAISE EXCEPTION 'Invalid password hash';
+    END IF;
+
+    UPDATE public.profiles
+    SET password_hash = p_password_hash,
+        recovery_created_at = COALESCE(recovery_created_at, now()),
+        updated_at = now()
+    WHERE player_id = p_player_id
+      AND auth_uid = v_auth_uid
+      AND password_hash IS NULL
+    RETURNING player_id INTO v_updated;
+
+    IF v_updated IS NULL THEN
+        RAISE EXCEPTION 'Cannot set initial password';
+    END IF;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'player_id', v_updated
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.set_initial_password(uuid, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.set_initial_password(uuid, text) TO authenticated;

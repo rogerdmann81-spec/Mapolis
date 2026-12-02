@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v22'/, 'sw.js must be bumped to mapolis-cache-v22');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v23'/, 'sw.js must be bumped to mapolis-cache-v23');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1087,6 +1087,64 @@ test('Section 8: Quick Round option, temporary avatar, zero persistence/PII, Cre
     }
   }
 });
+
+test('Section 9: Local profile card sign-in gate, preloaded readOnly handle, offline/local verification, all-age passwords, and auth RPCs', async () => {
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const schemaSql = fs.readFileSync(path.join(__dirname, '..', 'docs', 'supabase_schema.sql'), 'utf8');
+
+  // 1. selectProfile gates local cards behind openRestoreProfileModal and never directly routes to s-setup
+  const selMatch = playHtml.match(/async function selectProfile\(index\) \{[\s\S]*?\n\}/);
+  assert.ok(selMatch, 'selectProfile function must exist in play/index.html');
+  assert.ok(!/go\(['"]s-setup['"]\)/.test(selMatch[0]), 'selectProfile must never navigate directly to s-setup without authenticating');
+  assert.match(selMatch[0], /openRestoreProfileModal\(\{[\s\S]*handle:\s*target\.handle[\s\S]*localProfile:\s*target[\s\S]*mode:\s*modalMode/, 'selectProfile must open Sign In modal with preloaded handle and localProfile');
+  assert.match(selMatch[0], /getOwnedAuthFlags\(target\.id\)/, 'selectProfile must query getOwnedAuthFlags when local passwordHash is missing');
+
+  // 2. openRestoreProfileModal preloads handle readOnly for local cards, includes set_pw fallback, and verifies locally when offline/localOnly
+  const modalMatch = playHtml.match(/function openRestoreProfileModal\(opts\) \{[\s\S]*?\n\}/);
+  assert.ok(modalMatch, 'openRestoreProfileModal(opts) must exist in play/index.html');
+  assert.match(modalMatch[0], /handleInput\.value\s*=\s*preloadedHandle/, 'openRestoreProfileModal must preload #restore-handle-input');
+  assert.match(modalMatch[0], /handleInput\.readOnly\s*=\s*true/, 'openRestoreProfileModal must lock username readOnly when opened from a local card');
+  assert.match(modalMatch[0], /id="restore-panel-set-pw"/, 'openRestoreProfileModal must include set-initial-password fallback panel');
+  assert.match(modalMatch[0], /setInitialPassword\(localProfile\.id,\s*hash\)/, 'set-initial-password panel must call syncStore.setInitialPassword for cloud profiles');
+  assert.match(modalMatch[0], /mustVerifyLocally\s*=\s*!cloudConfigured\s*\|\|\s*!onlineNow\s*\|\|\s*\(localProfile && !isCloudAllowedForProfile\(localProfile\)\)/, 'Sign In modal must verify locally when offline or COPPA localOnly');
+  assert.match(modalMatch[0], /mergeProfiles\(allProfiles\[existingIdx\],\s*match\)/, 'completeSignIn must merge remote/local state via mergeProfiles');
+
+  // 3. All ages (18+, 13-17, <13) require password creation while keeping under-13 localOnly by default
+  const runCreateMatch = playHtml.match(/async function runCreate\(goToAvatar\) \{[\s\S]*?\n    \}/);
+  assert.ok(runCreateMatch, 'runCreate must exist in play/index.html');
+  assert.ok(playHtml.indexOf('Profile Password') !== -1, 'Under-13 profile form must include Profile Password');
+  assert.match(runCreateMatch[0], /const rawPw = pwEl \? pwEl\.value : '';[\s\S]*rawPw\.length < 8[\s\S]*newProfile\.passwordHash\s*=\s*passwordHash;\s*\n\s*newProfile\.hasPassword\s*=\s*true;/, 'runCreate must validate and hash password across all ages');
+  assert.match(runCreateMatch[0], /if\s*\(isUnder13\)\s*\{\s*newProfile\.localOnly\s*=\s*true;/, 'Under-13 profiles must remain localOnly by default');
+
+  // 4. Returning to #s-profiles clears activeProfile and ACTIVE_KEY
+  assert.match(playHtml, /if\s*\(id === 's-profiles'\)\s*\{\s*activeProfile = null;\s*window\.activeProfile = null;\s*try\s*\{\s*localStorage\.removeItem\(ACTIVE_KEY\);/, "go('s-profiles') must clear active session");
+
+  // 5. schema SQL + shared.js RPC wrappers
+  assert.match(schemaSql, /CREATE OR REPLACE FUNCTION public\.get_owned_profile_auth_flags\(p_player_id uuid\)[\s\S]*SECURITY DEFINER[\s\S]*GRANT EXECUTE ON FUNCTION public\.get_owned_profile_auth_flags\(uuid\) TO authenticated/, 'schema must define SECURITY DEFINER get_owned_profile_auth_flags');
+  assert.match(schemaSql, /CREATE OR REPLACE FUNCTION public\.set_initial_password\(p_player_id uuid, p_password_hash text\)[\s\S]*AND password_hash IS NULL[\s\S]*GRANT EXECUTE ON FUNCTION public\.set_initial_password\(uuid, text\) TO authenticated/, 'schema must define SECURITY DEFINER set_initial_password with NULL guard');
+
+  assert.equal(typeof shared.syncStore.getOwnedAuthFlags, 'function');
+  assert.equal(typeof shared.syncStore.setInitialPassword, 'function');
+
+  // Input validation & offline fail-closed checks on syncStore.setInitialPassword / getOwnedAuthFlags
+  const badHashRes = await shared.syncStore.setInitialPassword('11111111-2222-4333-8444-555555555555', 'short');
+  assert.equal(badHashRes.ok, false);
+  const origNav = global.navigator;
+  const origFetch = global.fetch;
+  try {
+    Object.defineProperty(global, 'navigator', { value: { onLine: false }, configurable: true });
+    assert.equal(await shared.syncStore.getOwnedAuthFlags('11111111-2222-4333-8444-555555555555'), null);
+    const offlineSet = await shared.syncStore.setInitialPassword('11111111-2222-4333-8444-555555555555', 'pbkdf2$100000$' + 'a'.repeat(64));
+    assert.equal(offlineSet.ok, false);
+    assert.equal(offlineSet.offline, true);
+  } finally {
+    global.fetch = origFetch;
+    if (origNav !== undefined) {
+      Object.defineProperty(global, 'navigator', { value: origNav, configurable: true });
+    }
+  }
+});
+
 
 
 

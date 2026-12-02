@@ -1877,7 +1877,7 @@ function renderProfileGrid() {
   const restoreCard = document.createElement('div');
   restoreCard.className = 'prof-card new-card';
   restoreCard.innerHTML = '<div class="new-plus" style="color:var(--blue-lt);">↻</div><h3 style="color:var(--dim)">Sign In</h3>';
-  restoreCard.addEventListener('click', openRestoreProfileModal);
+  restoreCard.addEventListener('click', () => openRestoreProfileModal());
   grid.appendChild(restoreCard);
 
 }
@@ -1979,10 +1979,26 @@ function openRenameHandleModal() {
   });
 }
 
-function openRestoreProfileModal() {
+function openRestoreProfileModal(opts) {
   // Remove any prior instance
   var existing = document.getElementById('restore-profile-overlay');
   if (existing) existing.remove();
+
+  var cfg = (opts && typeof opts === 'object' && typeof opts.preventDefault !== 'function') ? opts : {};
+  var localProfile = cfg.localProfile || null;
+  var preloadedHandle = (typeof cfg.handle === 'string' && cfg.handle.trim())
+    ? cfg.handle.trim()
+    : (localProfile && localProfile.handle ? String(localProfile.handle).trim() : '');
+  var localIndex = Number.isInteger(cfg.localIndex) ? cfg.localIndex : -1;
+  var hasLocalLock = !!(localProfile && preloadedHandle);
+  var initialMode = (cfg.mode === 'set_pw' && hasLocalLock) ? 'set_pw' : 'pw';
+
+  function isCloudAllowedForProfile(prof) {
+    if (!prof) return true;
+    return (window.MapolisCompliance && typeof window.MapolisCompliance.isCloudSyncAllowed === 'function')
+      ? window.MapolisCompliance.isCloudSyncAllowed(prof)
+      : !prof.localOnly;
+  }
 
   var overlay = document.createElement('div');
   overlay.id = 'restore-profile-overlay';
@@ -1991,22 +2007,39 @@ function openRestoreProfileModal() {
   var panel = document.createElement('div');
   panel.style.cssText = 'background:var(--bg-dark);border:1px solid var(--border);border-radius:18px;padding:22px;max-width:380px;width:100%;max-height:90vh;overflow-y:auto;';
 
+  var pwSubtitle = hasLocalLock
+    ? 'Enter your password to sign into <strong>' + escHtml(preloadedHandle) + '</strong>.'
+    : 'Enter your username and password to sign into your profile.';
+
   panel.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h2 id="restore-modal-title" style="font-family:'Fredoka One',sans-serif;font-size:20px;color:#fff;margin:0;">Sign In</h2>
+      <h2 id="restore-modal-title" style="font-family:'Fredoka One',sans-serif;font-size:20px;color:#fff;margin:0;">${initialMode === 'set_pw' ? 'Set Profile Password' : 'Sign In'}</h2>
       <button id="restore-close" style="background:none;color:var(--dim);font-size:20px;padding:4px 8px;border:none;cursor:pointer;">×</button>
     </div>
 
-    <div id="restore-panel-pw">
-      <div style="font-size:11px;color:var(--dim);margin-bottom:8px;line-height:1.4;">
-        Enter your username and password to sign into your profile.
+    <div id="restore-panel-pw" style="display:${initialMode === 'pw' ? 'block' : 'none'};">
+      <div id="restore-pw-subtitle" style="font-size:11px;color:var(--dim);margin-bottom:8px;line-height:1.4;">
+        ${pwSubtitle}
       </div>
-      <input class="field-in" type="text" id="restore-handle-input" placeholder="Your username" maxlength="20" autocomplete="off" spellcheck="false" style="margin-bottom:6px;">
+      <input class="field-in" type="text" id="restore-handle-input" placeholder="Your username" maxlength="20" autocomplete="off" spellcheck="false" style="margin-bottom:6px;${hasLocalLock ? 'background:rgba(255,255,255,0.04);opacity:0.88;cursor:not-allowed;' : ''}">
       <input class="field-in" type="password" id="restore-pw-input" placeholder="Your password" autocomplete="current-password">
       <div style="text-align:right;margin-top:6px;margin-bottom:8px;">
         <button type="button" id="restore-forgot-btn" style="background:none;border:none;color:var(--blue-lt);font-size:11px;font-weight:600;cursor:pointer;padding:0;text-decoration:underline;">Forgot username or password?</button>
       </div>
       <button type="button" id="restore-pw-submit" class="btn-primary" style="width:100%;">Sign In</button>
+    </div>
+
+    <div id="restore-panel-set-pw" style="display:${initialMode === 'set_pw' ? 'block' : 'none'};">
+      <div style="font-size:11px;color:var(--dim);margin-bottom:8px;line-height:1.4;">
+        For stronger security, add a password (at least 8 characters) to protect <strong>${escHtml(preloadedHandle || 'this profile')}</strong> before continuing.
+      </div>
+      <input class="field-in" type="text" id="restore-setpw-handle" placeholder="Your username" maxlength="20" autocomplete="off" spellcheck="false" readonly style="margin-bottom:6px;background:rgba(255,255,255,0.04);opacity:0.88;cursor:not-allowed;">
+      <input class="field-in" type="password" id="restore-setpw-input" placeholder="New password (min 8 chars)" autocomplete="new-password" style="margin-bottom:6px;">
+      <input class="field-in" type="password" id="restore-setpw-confirm" placeholder="Confirm password" autocomplete="new-password">
+      <button type="button" id="restore-setpw-submit" class="btn-primary" style="width:100%;margin-top:10px;">Set Password &amp; Sign In</button>
+      <div style="text-align:center;margin-top:10px;">
+        <button type="button" id="restore-switch-to-pw" style="background:none;border:none;color:var(--blue-lt);font-size:11px;font-weight:600;cursor:pointer;padding:0;text-decoration:underline;">Already have a password? Sign In →</button>
+      </div>
     </div>
 
     <div id="restore-panel-email" style="display:none;">
@@ -2022,12 +2055,26 @@ function openRestoreProfileModal() {
         <button type="button" id="restore-back-to-pw" style="background:none;border:none;color:var(--blue-lt);font-size:11px;font-weight:600;cursor:pointer;padding:0;text-decoration:underline;">← Back to Sign In</button>
       </div>
     </div>
-
-
   `;
 
   overlay.appendChild(panel);
   document.body.appendChild(overlay);
+
+  var handleInput = document.getElementById('restore-handle-input');
+  var pwInput = document.getElementById('restore-pw-input');
+  var setPwHandleInput = document.getElementById('restore-setpw-handle');
+  var setPwInput = document.getElementById('restore-setpw-input');
+  var setPwConfirm = document.getElementById('restore-setpw-confirm');
+  if (handleInput && preloadedHandle) {
+    handleInput.value = preloadedHandle;
+    if (hasLocalLock) {
+      handleInput.readOnly = true;
+      handleInput.setAttribute('aria-label', 'Username (locked to selected profile)');
+    }
+  }
+  if (setPwHandleInput && preloadedHandle) {
+    setPwHandleInput.value = preloadedHandle;
+  }
 
   function close() {
     var el = document.getElementById('restore-profile-overlay');
@@ -2040,26 +2087,66 @@ function openRestoreProfileModal() {
   function showRestoreView(which) {
     var titleEl = document.getElementById('restore-modal-title');
     var pp = document.getElementById('restore-panel-pw');
+    var ps = document.getElementById('restore-panel-set-pw');
     var pe = document.getElementById('restore-panel-email');
+    if (pp) pp.style.display = 'none';
+    if (ps) ps.style.display = 'none';
+    if (pe) pe.style.display = 'none';
+
     if (which === 'email') {
       if (titleEl) titleEl.textContent = 'Account Recovery';
-      if (pp) pp.style.display = 'none';
       if (pe) pe.style.display = 'block';
+    } else if (which === 'set_pw') {
+      if (titleEl) titleEl.textContent = 'Set Profile Password';
+      if (ps) ps.style.display = 'block';
+      if (setPwInput) setTimeout(function() { setPwInput.focus(); }, 20);
     } else {
       if (titleEl) titleEl.textContent = 'Sign In';
       if (pp) pp.style.display = 'block';
-      if (pe) pe.style.display = 'none';
+      if (hasLocalLock && pwInput) setTimeout(function() { pwInput.focus(); }, 20);
+      else if (handleInput) setTimeout(function() { handleInput.focus(); }, 20);
     }
   }
   document.getElementById('restore-forgot-btn')?.addEventListener('click', function() { showRestoreView('email'); });
   document.getElementById('restore-back-to-pw')?.addEventListener('click', function() { showRestoreView('pw'); });
+  document.getElementById('restore-switch-to-pw')?.addEventListener('click', function() { showRestoreView('pw'); });
 
-  // ── Handle + Password restore ──
-  document.getElementById('restore-pw-submit').addEventListener('click', async function(e) {
+  function completeSignIn(match, welcomePrefix) {
+    if (!match) { showToast('Profile not found.'); return; }
+    if (match.frozen) {
+      showToast('That profile has been frozen by an administrator');
+      return;
+    }
+    var existingIdx = allProfiles.findIndex(function(p) { return p.id === match.id; });
+    if (existingIdx >= 0) {
+      allProfiles[existingIdx] = (typeof mergeProfiles === 'function')
+        ? mergeProfiles(allProfiles[existingIdx], match)
+        : Object.assign({}, allProfiles[existingIdx], match);
+      if (match.passwordHash) allProfiles[existingIdx].passwordHash = match.passwordHash;
+      allProfiles[existingIdx].hasPassword = true;
+      match = allProfiles[existingIdx];
+    } else if (localIndex >= 0 && allProfiles[localIndex] && allProfiles[localIndex].id === match.id) {
+      allProfiles[localIndex] = match;
+    } else {
+      allProfiles.push(match);
+    }
+    activeProfile = match;
+    window.activeProfile = match;
+    saveProfiles();
+    try { localStorage.setItem(ACTIVE_KEY, activeProfile.id); } catch (e) {}
+    updateAvatarBars();
+    if (typeof updateSolidarityScreenForAge === 'function') updateSolidarityScreenForAge();
+    close();
+    showToast((welcomePrefix || 'Welcome back, ') + match.handle + '!');
+    go('s-setup');
+  }
+
+  // ── Handle + Password sign-in ──
+  async function handlePwSubmit(e) {
     if (e) e.preventDefault();
     var btn = document.getElementById('restore-pw-submit');
-    var handle = (document.getElementById('restore-handle-input').value || '').trim();
-    var pw = document.getElementById('restore-pw-input').value || '';
+    var handle = ((handleInput && handleInput.value) || '').trim();
+    var pw = (pwInput && pwInput.value) || '';
     if (!handle) { showToast('Enter your username'); return; }
     if (!pw) { showToast('Enter your password'); return; }
 
@@ -2067,8 +2154,10 @@ function openRestoreProfileModal() {
     try {
       hash = await hashPassword(pw);
       legacyHash = await hashPasswordLegacySha256(pw);
+    } catch (err) {
+      showToast('Could not process password — try again');
+      return;
     }
-    catch (e) { showToast('Could not process password — try again'); return; }
 
     var origBtnText = btn ? btn.textContent : 'Sign In';
     if (btn) { btn.disabled = true; btn.textContent = 'Signing in...'; }
@@ -2076,28 +2165,38 @@ function openRestoreProfileModal() {
     var match = null;
     var usedLegacyHash = false;
     try {
-      if (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+      var targetCandidate = localProfile || allProfiles.find(function(p) {
+        return p.handle && p.handle.toLowerCase() === handle.toLowerCase();
+      }) || null;
+      var onlineNow = (typeof navigator === 'undefined' || navigator.onLine !== false);
+      var cloudConfigured = (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured());
+      var mustVerifyLocally = !cloudConfigured || !onlineNow || (localProfile && !isCloudAllowedForProfile(localProfile));
+
+      if (!mustVerifyLocally) {
         try {
           if (typeof ensureAuthSession === 'function') {
             await ensureAuthSession();
           } else if (typeof signInAnonymous === 'function') {
-            const curSess = typeof _getSession === 'function' ? _getSession() : null;
+            var curSess = typeof _getSession === 'function' ? _getSession() : null;
             if (!curSess || !curSess.access_token) {
-              await signInAnonymous().catch(function(e) { console.warn('[restore_profile] signInAnonymous fallback:', e); });
+              await signInAnonymous().catch(function(err) { console.warn('[restore_profile] signInAnonymous fallback:', err); });
             }
           }
-          const baseUrl = (typeof SUPABASE_URL === 'string' ? SUPABASE_URL : '').replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
-          let resp = await fetch(baseUrl + '/rest/v1/rpc/restore_profile', {
+          if (localProfile && typeof syncStore !== 'undefined' && typeof syncStore.processQueue === 'function') {
+            await syncStore.processQueue().catch(function() {});
+          }
+          var baseUrl = (typeof SUPABASE_URL === 'string' ? SUPABASE_URL : '').replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
+          var resp = await fetch(baseUrl + '/rest/v1/rpc/restore_profile', {
             method: 'POST',
             headers: authedHeaders(),
             body: JSON.stringify({ p_handle: handle, p_password_hash: hash })
           });
-          let errText = '';
+          var errText = '';
           if (!resp.ok) {
             errText = await resp.text();
             // Seamless backward-compatible fallback for pre-PBKDF2 SHA-256 accounts
             if (legacyHash && legacyHash !== hash && !errText.toLowerCase().includes('frozen') && resp.status < 500) {
-              const legacyResp = await fetch(baseUrl + '/rest/v1/rpc/restore_profile', {
+              var legacyResp = await fetch(baseUrl + '/rest/v1/rpc/restore_profile', {
                 method: 'POST',
                 headers: authedHeaders(),
                 body: JSON.stringify({ p_handle: handle, p_password_hash: legacyHash })
@@ -2112,10 +2211,10 @@ function openRestoreProfileModal() {
           }
           if (!resp.ok) {
             console.error('[restore_profile] backend error:', errText, resp.status);
-            let userMsg = 'Username or password not recognised';
+            var userMsg = 'Username or password not recognised';
             try {
-              const parsed = JSON.parse(errText);
-              const msg = (parsed && (parsed.message || parsed.error || parsed.hint || '')) || '';
+              var parsed = JSON.parse(errText);
+              var msg = (parsed && (parsed.message || parsed.error || parsed.hint || '')) || '';
               if (msg.toLowerCase().includes('frozen')) {
                 userMsg = 'That profile has been frozen by an administrator';
               } else if (msg.toLowerCase().includes('not authenticated')) {
@@ -2131,67 +2230,132 @@ function openRestoreProfileModal() {
             showToast(userMsg);
             return;
           }
-          const data = await resp.json();
+          var data = await resp.json();
           if (data) {
             var rowData = Array.isArray(data) ? data[0] : data;
             if (typeof rowData === 'string') {
-              try { rowData = JSON.parse(rowData); } catch(e) {}
+              try { rowData = JSON.parse(rowData); } catch (e2) {}
             }
             var sess = typeof _getSession === 'function' ? _getSession() : null;
             if (!rowData) { showToast('Profile data missing'); return; }
             var currUid = sess && sess.user ? sess.user.id : rowData.auth_uid;
             match = syncStore._mapRowToProfile(rowData, currUid);
-            if (usedLegacyHash && hash) {
-              // Transparently upgrade legacy SHA-256 hash to PBKDF2-SHA256
-              match.passwordHash = hash;
-              try { syncStore.save('profile_' + match.id, match); } catch (_) {}
+            // Store verified hash locally so offline unlock works on this device
+            match.passwordHash = hash;
+            match.hasPassword = true;
+            if (usedLegacyHash && typeof syncStore !== 'undefined' && typeof syncStore.syncProfile === 'function') {
+              try { syncStore.syncProfile(match); } catch (_) {}
             }
-            // Overwrite our local list/cache so we don't have dupes
-            const existingIdx = allProfiles.findIndex(p => p.id === match.id);
-            if (existingIdx >= 0) allProfiles[existingIdx] = match;
-            else allProfiles.push(match);
-            saveProfiles();
           }
         } catch (err) {
-          console.error("[restore_profile] Fetch error:", err);
+          console.error('[restore_profile] Fetch error:', err);
           showToast('Network error while signing in — check your connection');
           return;
         }
       } else {
-        for (var i = 0; i < allProfiles.length; i++) {
-          if (allProfiles[i].handle &&
-              allProfiles[i].handle.toLowerCase() === handle.toLowerCase() &&
-              allProfiles[i].passwordHash &&
-              (allProfiles[i].passwordHash === hash || (legacyHash && allProfiles[i].passwordHash === legacyHash))) {
-            match = allProfiles[i];
+        var candidates = localProfile ? [localProfile] : allProfiles;
+        for (var i = 0; i < candidates.length; i++) {
+          var cand = candidates[i];
+          if (cand && cand.handle &&
+              cand.handle.toLowerCase() === handle.toLowerCase() &&
+              cand.passwordHash &&
+              (cand.passwordHash === hash || (legacyHash && cand.passwordHash === legacyHash))) {
+            match = cand;
             if (match.passwordHash !== hash && hash) {
               match.passwordHash = hash;
-              saveProfiles();
+              match.hasPassword = true;
             }
             break;
           }
         }
         if (!match) {
-          showToast('Username or password not recognised');
-          return;
-        }
-        if (match.frozen) {
-          showToast('That profile has been frozen by an administrator');
+          if (targetCandidate && !targetCandidate.passwordHash && isCloudAllowedForProfile(targetCandidate) && !onlineNow) {
+            showToast('Sign in online first to verify your password on this device');
+          } else {
+            showToast('Username or password not recognised');
+          }
           return;
         }
       }
 
-      if (!match) { showToast('Profile not found.'); return; }
-      activeProfile = match;
-      try { localStorage.setItem(ACTIVE_KEY, activeProfile.id); } catch (e) {}
-      updateAvatarBars();
-      close();
-      showToast('Welcome back, ' + match.handle + '!');
-      go('s-setup');
+      completeSignIn(match, 'Welcome back, ');
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = origBtnText; }
     }
-  });
+  }
+
+  document.getElementById('restore-pw-submit').addEventListener('click', handlePwSubmit);
+  if (pwInput) {
+    pwInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') handlePwSubmit(e);
+    });
+  }
+
+  // ── Set initial password for legacy passwordless local profiles ──
+  async function handleSetPwSubmit(e) {
+    if (e) e.preventDefault();
+    if (!localProfile) { showRestoreView('pw'); return; }
+    var btn = document.getElementById('restore-setpw-submit');
+    var rawPw = (setPwInput && setPwInput.value) || '';
+    var rawConf = (setPwConfirm && setPwConfirm.value) || '';
+    if (!rawPw || !rawConf) { showToast('Please enter and confirm your new password'); return; }
+    if (rawPw !== rawConf) { showToast("Passwords don't match — try again"); return; }
+    if (rawPw.length < 8) { showToast('Password must be at least 8 characters'); return; }
+
+    var hash;
+    try {
+      hash = await hashPassword(rawPw);
+    } catch (err) {
+      showToast('Could not process password — try again');
+      return;
+    }
+
+    var origText = btn ? btn.textContent : 'Set Password & Sign In';
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+
+    try {
+      var cloudAllowed = isCloudAllowedForProfile(localProfile);
+      var onlineNow = (typeof navigator === 'undefined' || navigator.onLine !== false);
+      if (cloudAllowed) {
+        if (!onlineNow || typeof syncStore === 'undefined' || typeof syncStore.setInitialPassword !== 'function') {
+          showToast('Connect to the internet to finish setting your account password');
+          return;
+        }
+        var res = await syncStore.setInitialPassword(localProfile.id, hash);
+        if (!res || !res.ok) {
+          var errMsg = (res && res.error) ? String(res.error) : '';
+          if (/cannot set initial password|already/i.test(errMsg)) {
+            showToast('This account already has a password — please sign in.');
+            showRestoreView('pw');
+            return;
+          }
+          showToast('Could not save password — please try again');
+          return;
+        }
+      }
+
+      localProfile.passwordHash = hash;
+      localProfile.hasPassword = true;
+      localProfile.recoveryCreatedAt = localProfile.recoveryCreatedAt || new Date().toISOString();
+      completeSignIn(localProfile, 'Password saved! Welcome, ');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origText; }
+    }
+  }
+
+  document.getElementById('restore-setpw-submit')?.addEventListener('click', handleSetPwSubmit);
+  if (setPwConfirm) {
+    setPwConfirm.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') handleSetPwSubmit(e);
+    });
+  }
+
+  // Focus appropriate input immediately
+  setTimeout(function() {
+    if (initialMode === 'set_pw' && setPwInput) setPwInput.focus();
+    else if (hasLocalLock && pwInput) pwInput.focus();
+    else if (handleInput) handleInput.focus();
+  }, 30);
 
   // ── Recovery email dispatch ──
   document.getElementById('restore-email-submit').addEventListener('click', async function(e) {
@@ -2952,7 +3116,7 @@ async function selectProfile(index) {
     ? window.MapolisCompliance.isCloudSyncAllowed(p)
     : true;
 
-  // Check Supabase for current profile info only when cloud sync is permitted
+  // Refresh frozen/consent status without bypassing authentication
   if (_canSyncSelected && navigator.onLine && typeof syncStore !== 'undefined' && syncStore.fetchProfileById && p.id) {
     try {
       const fetchPromise = syncStore.fetchProfileById(p.id);
@@ -2974,17 +3138,39 @@ async function selectProfile(index) {
       console.warn('[selectProfile] Supabase check failed, continuing with local cache:', err);
     }
   } else if (!_canSyncSelected && navigator.onLine && window.MapolisCompliance && window.MapolisCompliance.getCloudSyncStatus(p) === 'pending_consent') {
-    checkParentConsentStatusForProfile(p, false);
+    await checkParentConsentStatusForProfile(p, false);
   }
 
-  activeProfile = allProfiles[index] || p;
+  const target = allProfiles[index] || p;
+  let modalMode = 'pw';
 
-  localStorage.setItem(ACTIVE_KEY, activeProfile.id);
+  if (!target.passwordHash) {
+    const stillCanSync = (window.MapolisCompliance && typeof window.MapolisCompliance.isCloudSyncAllowed === 'function')
+      ? window.MapolisCompliance.isCloudSyncAllowed(target)
+      : true;
+    if (!stillCanSync) {
+      modalMode = 'set_pw';
+    } else if (navigator.onLine && typeof syncStore !== 'undefined' && typeof syncStore.getOwnedAuthFlags === 'function' && target.id) {
+      try {
+        const flags = await Promise.race([
+          syncStore.getOwnedAuthFlags(target.id),
+          new Promise(resolve => setTimeout(() => resolve(null), 2500))
+        ]);
+        if (flags && flags.owned === true && flags.has_password === false) {
+          modalMode = 'set_pw';
+        }
+      } catch (_) {
+        modalMode = 'pw';
+      }
+    }
+  }
 
-  updateAvatarBars();
-  if (typeof updateSolidarityScreenForAge === 'function') updateSolidarityScreenForAge();
-
-  go('s-setup');
+  openRestoreProfileModal({
+    handle: target.handle,
+    localIndex: index,
+    localProfile: target,
+    mode: modalMode
+  });
 
 }
 
@@ -3184,7 +3370,7 @@ function renderCreateStep() {
       section.style.display = 'block';
 
       if (age >= CONSENT_AGE_THRESHOLD) {
-        // Adult path: recovery email + password
+        // Adult path: optional recovery email + mandatory password
         section.innerHTML = `
           <div class="field-lbl">Recovery Email <span style="color:var(--dim);font-weight:400;">(recommended)</span></div>
           <input class="field-in" type="email" id="c-adult-email" placeholder="you@example.com" maxlength="254" autocomplete="email" spellcheck="false" style="margin-bottom:8px;">
@@ -3196,21 +3382,27 @@ function renderCreateStep() {
           </div>
         `;
       } else if (age < 13) {
-        // Under-13 COPPA path: local-only default or optional Email Plus parental consent for Cloud Sync
+        // Under-13 COPPA path: local-only default or optional Email Plus parental consent + local lock password
         section.innerHTML = `
           <div class="field-lbl">Parent or Guardian Email <span style="color:var(--dim);font-weight:400;">(optional — for Cloud Sync)</span></div>
-          <input class="field-in" type="email" id="c-parent-email" placeholder="parent@example.com" maxlength="254" autocomplete="off" spellcheck="false">
+          <input class="field-in" type="email" id="c-parent-email" placeholder="parent@example.com" maxlength="254" autocomplete="off" spellcheck="false" style="margin-bottom:8px;">
+          <div class="field-lbl">Profile Password</div>
+          <input class="field-in" type="password" id="c-password" placeholder="Min 8 characters" autocomplete="new-password" style="margin-bottom:6px;">
+          <input class="field-in" type="password" id="c-password-confirm" placeholder="Confirm password" autocomplete="new-password">
           <div style="font-size:10.5px;color:#93c5fd;margin-top:6px;line-height:1.45;">
-            📱 <strong>Local-Only by default:</strong> Leave blank to play 100% locally on this device (zero cloud data). Enter a parent's email to send a 72-hour approval link that unlocks Cloud Sync, Friends, and Head-to-Head.
+            📱 <strong>Local-Only by default:</strong> Leave email blank to keep 100% of data on this device (your password only locks your profile locally). Enter a parent's email for a 72-hour approval link to unlock Cloud Sync, Friends, and Head-to-Head.
           </div>
         `;
       } else {
-        // Ages 13–17: optional parent email for recovery
+        // Ages 13–17: optional parent email for recovery + mandatory password
         section.innerHTML = `
           <div class="field-lbl">Parent or Guardian Email <span style="color:var(--dim);font-weight:400;">(optional)</span></div>
-          <input class="field-in" type="email" id="c-parent-email" placeholder="parent@example.com" maxlength="254" autocomplete="off" spellcheck="false">
+          <input class="field-in" type="email" id="c-parent-email" placeholder="parent@example.com" maxlength="254" autocomplete="off" spellcheck="false" style="margin-bottom:8px;">
+          <div class="field-lbl">Password</div>
+          <input class="field-in" type="password" id="c-password" placeholder="Min 8 characters" autocomplete="new-password" style="margin-bottom:6px;">
+          <input class="field-in" type="password" id="c-password-confirm" placeholder="Confirm password" autocomplete="new-password">
           <div style="font-size:10px;color:var(--dim);margin-top:6px;line-height:1.4;">
-            If you leave this blank, we won't be able to help you recover your username or profile data on a new device.
+            🔑 Your password protects your profile on shared devices. Adding a parent email lets us help if you forget your username or password.
           </div>
         `;
       }
@@ -3220,7 +3412,7 @@ function renderCreateStep() {
     // Run once in case the profile already has a birth year pre-filled
     updateRecoverySection();
 
-    // Shared create handler — async so it can await the phrase hash.
+    // Shared create handler — async so it can await the password hash.
     // goToAvatar = true for the primary "Create & Customize" button,
     // false for the "Skip Avatar" button.
     async function runCreate(goToAvatar) {
@@ -3253,13 +3445,12 @@ function renderCreateStep() {
       if (!y) { showToast('Please select your birth year!'); return; }
       if (!co) { showToast('Please select your country!'); return; }
 
-      // ── Recovery capture (age-branched) ──
+      // ── Recovery & password capture (all ages require password) ──
       const age = computeAgeFromBirthYear(y);
       let passwordHash = null;
       let parentEmail = null;
 
       if (age !== null && age >= CONSENT_AGE_THRESHOLD) {
-        // Adult — optional recovery email + mandatory password
         const emailEl = document.getElementById('c-adult-email');
         const rawEmail = emailEl ? emailEl.value.trim() : '';
         if (rawEmail) {
@@ -3270,33 +3461,7 @@ function renderCreateStep() {
           }
           parentEmail = normalizeEmail(rawEmail);
         }
-
-        const pwEl = document.getElementById('c-password');
-        const pwConfEl = document.getElementById('c-password-confirm');
-        const rawPw = pwEl ? pwEl.value : '';
-        const rawPwConf = pwConfEl ? pwConfEl.value : '';
-        
-        if (!rawPw || !rawPwConf) {
-          showToast('Please create and confirm a password');
-          return;
-        }
-        if (rawPw !== rawPwConf) {
-          showToast("Passwords don't match — try again");
-          return;
-        }
-        if (rawPw.length < 8) {
-          showToast('Password must be at least 8 characters');
-          return;
-        }
-        try {
-          passwordHash = await hashPassword(rawPw);
-        } catch (e) {
-          console.warn('[create] password hash failed:', e);
-          showToast('Could not save password — try again');
-          return;
-        }
       } else if (age !== null && age < CONSENT_AGE_THRESHOLD) {
-        // Minor — optional parent email
         const emailEl = document.getElementById('c-parent-email');
         const raw = emailEl ? emailEl.value.trim() : '';
         if (raw) {
@@ -3309,13 +3474,39 @@ function renderCreateStep() {
         }
       }
 
+      const pwEl = document.getElementById('c-password');
+      const pwConfEl = document.getElementById('c-password-confirm');
+      const rawPw = pwEl ? pwEl.value : '';
+      const rawPwConf = pwConfEl ? pwConfEl.value : '';
+
+      if (!rawPw || !rawPwConf) {
+        showToast('Please create and confirm a password');
+        return;
+      }
+      if (rawPw !== rawPwConf) {
+        showToast("Passwords don't match — try again");
+        return;
+      }
+      if (rawPw.length < 8) {
+        showToast('Password must be at least 8 characters');
+        return;
+      }
+      try {
+        passwordHash = await hashPassword(rawPw);
+      } catch (e) {
+        console.warn('[create] password hash failed:', e);
+        showToast('Could not save password — try again');
+        return;
+      }
+
       const isUnder13 = (age !== null && age < 13);
 
       newProfile.handle = h;
       newProfile.birthYear = parseInt(y, 10);
       newProfile.country = co;
       newProfile.parentEmail  = parentEmail;   // null if not provided
-      newProfile.passwordHash   = passwordHash;  // null if skipped (adults only)
+      newProfile.passwordHash   = passwordHash;
+      newProfile.hasPassword    = true;
       newProfile.recoveryCreatedAt = (passwordHash || parentEmail) ? new Date().toISOString() : null;
       // Under-13 COPPA: stay local-only until parent approves via 72-hour Email Plus link
       if (isUnder13) {
@@ -3490,6 +3681,12 @@ async function refreshProfilesFromCloud() {
 const _origGo = go;
 
 go = function(id) {
+
+  if (id === 's-profiles') {
+    activeProfile = null;
+    window.activeProfile = null;
+    try { localStorage.removeItem(ACTIVE_KEY); } catch (e) {}
+  }
 
   _origGo(id);
 
@@ -10057,10 +10254,9 @@ function renderGlobePage() {
   const backBtn = document.getElementById('gp-back');
   if (backBtn) backBtn.addEventListener('click', () => {
     if (typeof AudioMgr !== 'undefined' && AudioMgr.bubble) AudioMgr.bubble();
-    if (_isQuickRound) {
-      activeProfile = null;
-      window.activeProfile = null;
-    }
+    activeProfile = null;
+    window.activeProfile = null;
+    try { localStorage.removeItem(ACTIVE_KEY); } catch (e) {}
     go('s-profiles');
   });
 
@@ -11688,10 +11884,9 @@ function renderResults() {
     go(isH2H ? 's-h2h-results' : 's-setup');
   });
   document.getElementById('btn-results-profiles')?.addEventListener('click', () => {
-    if (isQuickRound) {
-      activeProfile = null;
-      window.activeProfile = null;
-    }
+    activeProfile = null;
+    window.activeProfile = null;
+    try { localStorage.removeItem(ACTIVE_KEY); } catch (e) {}
     go('s-profiles');
   });
   document.getElementById('btn-results-profile')?.addEventListener('click', () => go('s-profile'));

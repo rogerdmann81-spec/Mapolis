@@ -476,6 +476,65 @@ const syncStore = {
     return null;
   },
 
+  async getOwnedAuthFlags(playerId) {
+    if (!isBrowserOnline() || !isSupabaseConfigured() || !playerId) return null;
+    try {
+      await ensureAuthSession();
+      const resp = await fetch(SUPABASE_URL + '/rest/v1/rpc/get_owned_profile_auth_flags', {
+        method: 'POST',
+        headers: authedHeaders(),
+        body: JSON.stringify({ p_player_id: playerId })
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json().catch(() => null);
+      if (!data || typeof data !== 'object') return null;
+      return {
+        owned: data.owned === true,
+        has_password: data.has_password !== false,
+        has_email: data.has_email === true
+      };
+    } catch (e) {
+      console.warn('[syncStore] getOwnedAuthFlags error:', e);
+      return null;
+    }
+  },
+
+  async setInitialPassword(playerId, passwordHash) {
+    if (!playerId || typeof passwordHash !== 'string' || passwordHash.trim().length < 16) {
+      return { ok: false, error: 'Invalid password hash' };
+    }
+    if (!isBrowserOnline() || !isSupabaseConfigured()) {
+      return { ok: false, offline: true, error: 'Offline or unconfigured' };
+    }
+    try {
+      await ensureAuthSession();
+      const resp = await fetch(SUPABASE_URL + '/rest/v1/rpc/set_initial_password', {
+        method: 'POST',
+        headers: authedHeaders(),
+        body: JSON.stringify({
+          p_player_id: playerId,
+          p_password_hash: passwordHash
+        })
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        let msg = 'Could not save password';
+        try {
+          const parsed = JSON.parse(errText);
+          msg = (parsed && (parsed.message || parsed.error || parsed.hint)) || msg;
+        } catch (_) {
+          if (errText) msg = errText;
+        }
+        return { ok: false, status: resp.status, error: msg };
+      }
+      const data = await resp.json().catch(() => ({ ok: true }));
+      return { ok: true, data };
+    } catch (e) {
+      console.warn('[syncStore] setInitialPassword error:', e);
+      return { ok: false, error: e && e.message ? e.message : 'Network error' };
+    }
+  },
+
   syncProfile(profile) {
     if (!profile || !profile.id) return;
     if (typeof window !== 'undefined' && window.MapolisCompliance && !window.MapolisCompliance.isCloudSyncAllowed(profile)) {
