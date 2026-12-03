@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v23'/, 'sw.js must be bumped to mapolis-cache-v23');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v24'/, 'sw.js must be bumped to mapolis-cache-v24');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1143,6 +1143,22 @@ test('Section 9: Local profile card sign-in gate, preloaded readOnly handle, off
       Object.defineProperty(global, 'navigator', { value: origNav, configurable: true });
     }
   }
+});
+
+test('Section 10: Country Cards modal and entry buttons use "Country Cards" branding instead of "World Atlas"', () => {
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const featSrc = fs.readFileSync(path.join(__dirname, '..', 'assets', 'features-prebeta6.js'), 'utf8');
+
+  assert.match(playHtml, /id="gp-atlas"[^>]*>📖 Country Cards</, 'Setup picker button must read Country Cards');
+  assert.match(playHtml, /id="btn-profile-atlas"[^>]*>📖 Country Cards</, 'Profile screen button must read Country Cards');
+  assert.ok(!/World Atlas/.test(playHtml), 'play/index.html must not contain World Atlas UI copy');
+
+  assert.match(featSrc, />Country Cards<\/h2>/, 'Country Cards modal heading must read Country Cards');
+  assert.match(featSrc, /aria-label="Country Cards view mode"/, 'View mode tablist aria-label must read Country Cards');
+  assert.match(featSrc, /Loading Country Cards…/, 'Loading message must read Country Cards');
+  assert.match(featSrc, /Could not load Country Cards right now\./, 'Error message must read Country Cards');
+  assert.match(featSrc, /Solo play and Country Cards work offline\./, 'Offline banner must refer to Country Cards');
+  assert.match(featSrc, /Tap to open Country Card/, 'Globe hover readout must say Country Card');
 });
 
 

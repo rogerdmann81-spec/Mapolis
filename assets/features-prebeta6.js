@@ -1056,7 +1056,7 @@
 
     if (offline) {
       html += '<div style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);border-radius:12px;padding:12px 14px;font-size:12px;color:#fde68a;margin-bottom:14px;">' +
-        '📡 Connect to the internet to find friends or send live challenges. Solo play and World Atlas work offline.' +
+        '📡 Connect to the internet to find friends or send live challenges. Solo play and Country Cards work offline.' +
         '</div>';
     }
 
@@ -2041,13 +2041,13 @@
     if (!rootEl) return;
 
     if (!_genesisCache) {
-      rootEl.innerHTML = '<div style="text-align:center;padding:60px 20px;color:var(--dim);font-size:14px;">Loading World Atlas…</div>';
+      rootEl.innerHTML = '<div style="text-align:center;padding:60px 20px;color:var(--dim);font-size:14px;">Loading Country Cards…</div>';
     }
     var data = await loadGenesisData();
     if (!data || !data.cards) {
       rootEl.innerHTML = '<div style="text-align:center;padding:50px 20px;color:var(--dim);">' +
         '<div style="font-size:28px;margin-bottom:8px;">📖</div>' +
-        '<div>Could not load the World Atlas right now.</div>' +
+        '<div>Could not load Country Cards right now.</div>' +
         '<button id="atlas-err-back" style="margin-top:14px;padding:9px 18px;border-radius:10px;border:1px solid var(--border);background:var(--bg-panel);color:#fff;cursor:pointer;">← Back</button>' +
         '</div>';
       var eb = rootEl.querySelector('#atlas-err-back');
@@ -2074,12 +2074,12 @@
 
     // Header
     html += '<div style="margin-bottom:12px;">' +
-      '<h2 style="font-family:\'Fredoka One\',sans-serif;font-size:25px;color:#fff;margin:0;line-height:1.15;">World Atlas</h2>' +
+      '<h2 style="font-family:\'Fredoka One\',sans-serif;font-size:25px;color:#fff;margin:0;line-height:1.15;">Country Cards</h2>' +
       '<div style="font-size:13px;color:var(--dim);margin-top:4px;line-height:1.4;">Explore modern borders, environments, physical features, and cultural highlights across all 200 entries.</div>' +
       '</div>';
 
     // View Mode Switcher (A-Z List vs Spinning Globe)
-    html += '<div role="tablist" aria-label="World Atlas view mode" style="display:flex;width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:12px;padding:3px;gap:4px;margin-bottom:12px;box-sizing:border-box;">' +
+    html += '<div role="tablist" aria-label="Country Cards view mode" style="display:flex;width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:12px;padding:3px;gap:4px;margin-bottom:12px;box-sizing:border-box;">' +
       '<button id="atlas-view-list" role="tab" aria-selected="' + (!isGlobe ? 'true' : 'false') + '" style="flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:none;font-size:13px;font-weight:800;cursor:pointer;background:' + (!isGlobe ? 'var(--blue)' : 'transparent') + ';color:' + (!isGlobe ? '#fff' : 'var(--dim)') + ';">📋 A–Z List</button>' +
       '<button id="atlas-view-globe" role="tab" aria-selected="' + (isGlobe ? 'true' : 'false') + '" style="flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:none;font-size:13px;font-weight:800;cursor:pointer;background:' + (isGlobe ? 'var(--blue)' : 'transparent') + ';color:' + (isGlobe ? '#fff' : 'var(--dim)') + ';">🌍 Spinning Globe</button>' +
       '</div>';
@@ -2502,7 +2502,7 @@
           _atlasGlobe.hoveredNumId = nextHover;
           if (readoutEl) {
             readoutEl.textContent = hit
-              ? ((hit.card.flag || '') + ' ' + hit.card.name + ' · Tap to open Genesis Card')
+              ? ((hit.card.flag || '') + ' ' + hit.card.name + ' · Tap to open Country Card')
               : 'Tap any country on the globe to read its story';
           }
           drawGlobe();
