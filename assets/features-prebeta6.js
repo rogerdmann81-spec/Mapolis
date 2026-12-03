@@ -2275,7 +2275,6 @@
     }
 
     var ctx = canvas.getContext('2d');
-    var graticule = window.d3.geoGraticule10();
     var cssSize = 360;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var baseRadius = 172;
@@ -2351,25 +2350,14 @@
       ctx.save();
       ctx.clip();
 
-      // Ocean fill with subtle 3D radial lighting matching MapolisGlobe
-      var grad = ctx.createRadialGradient(cx - baseRadius * 0.28, cy - baseRadius * 0.28, baseRadius * 0.08, cx, cy, baseRadius);
-      grad.addColorStop(0, '#234c91');
-      grad.addColorStop(0.65, '#1a3a70');
-      grad.addColorStop(1, '#10244a');
-      ctx.fillStyle = grad;
+      // Ocean fill matching MapolisGlobe
+      ctx.fillStyle = '#1a3a70';
       ctx.beginPath();
       ctx.arc(cx, cy, sphereR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Graticule
-      ctx.beginPath();
-      pathGen(graticule);
-      ctx.strokeStyle = 'rgba(255,255,255,0.09)';
-      ctx.lineWidth = 0.55;
-      ctx.stroke();
-
       // Countries — batch standard countries into 1 fill+stroke pass (100x faster on mobile)
-      var borderWidth = Math.max(0.45, Math.min(1.1, 0.65 * Math.sqrt(_atlasGlobe.zoom)));
+      var borderWidth = Math.max(0.45, Math.min(1.0, 0.6 * Math.sqrt(_atlasGlobe.zoom)));
       var hoveredFeat = null;
       var selectedFeat = null;
 
@@ -2382,7 +2370,7 @@
         pathGen(feat);
       }
       ctx.fillStyle = 'rgba(100,190,80,0.78)';
-      ctx.strokeStyle = 'rgba(195,248,180,0.58)';
+      ctx.strokeStyle = 'rgba(142,218,118,0.95)';
       ctx.lineWidth = borderWidth;
       ctx.fill();
       ctx.stroke();
@@ -2408,11 +2396,11 @@
 
       ctx.restore(); // end clip
 
-      // Subtle atmospheric rim stroke
+      // Rim stroke matching MapolisGlobe
       ctx.beginPath();
       ctx.arc(cx, cy, baseRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(142,218,118,0.48)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(142,218,118,0.4)';
+      ctx.lineWidth = 0.9;
       ctx.stroke();
 
       ctx.restore();

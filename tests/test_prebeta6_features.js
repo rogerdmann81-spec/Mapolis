@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v25'/, 'sw.js must be bumped to mapolis-cache-v25');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v26'/, 'sw.js must be bumped to mapolis-cache-v26');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1161,6 +1161,15 @@ test('Section 10: Country Cards modal and entry buttons use "Country Cards" bran
   assert.match(featSrc, /Tap to open Country Card/, 'Globe hover readout must say Country Card');
   assert.ok(!/Learn why borders matter/i.test(featSrc), 'Country card modal must not include Learn why borders matter footer link');
   assert.ok(!/gc-lines-link/.test(featSrc), 'Country card modal must not include gc-lines-link');
+
+  // Country Cards globe matches MapolisGlobe palette without graticule grid
+  const drawGlobeMatch = featSrc.match(/function drawGlobe\(\) \{[\s\S]*?\n    \}/);
+  assert.ok(drawGlobeMatch, 'drawGlobe must exist in features-prebeta6.js');
+  assert.ok(!/geoGraticule10|pathGen\(graticule\)/.test(featSrc), 'Country Cards globe must not render graticule grid lines');
+  assert.match(drawGlobeMatch[0], /ctx\.fillStyle\s*=\s*'#1a3a70'/, 'Country Cards globe ocean must use #1a3a70');
+  assert.match(drawGlobeMatch[0], /ctx\.fillStyle\s*=\s*'rgba\(100,190,80,0\.78\)'/, 'Country Cards globe land fill must match MapolisGlobe');
+  assert.match(drawGlobeMatch[0], /ctx\.strokeStyle\s*=\s*'rgba\(142,218,118,0\.95\)'/, 'Country Cards globe border stroke must match MapolisGlobe');
+  assert.match(drawGlobeMatch[0], /ctx\.strokeStyle\s*=\s*'rgba\(142,218,118,0\.4\)'/, 'Country Cards globe rim stroke must match MapolisGlobe');
 });
 
 
