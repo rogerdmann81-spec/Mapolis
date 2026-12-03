@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v26'/, 'sw.js must be bumped to mapolis-cache-v26');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v27'/, 'sw.js must be bumped to mapolis-cache-v27');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1171,6 +1171,176 @@ test('Section 10: Country Cards modal and entry buttons use "Country Cards" bran
   assert.match(drawGlobeMatch[0], /ctx\.strokeStyle\s*=\s*'rgba\(142,218,118,0\.95\)'/, 'Country Cards globe border stroke must match MapolisGlobe');
   assert.match(drawGlobeMatch[0], /ctx\.strokeStyle\s*=\s*'rgba\(142,218,118,0\.4\)'/, 'Country Cards globe rim stroke must match MapolisGlobe');
 });
+
+test('Section 11: SEO indexing, sitemap, robots.txt, updated Beta Welcome copy, and repo cleanliness', () => {
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'admin', 'index.html'), 'utf8');
+  const robotsTxt = fs.readFileSync(path.join(__dirname, '..', 'robots.txt'), 'utf8');
+  const sitemapXml = fs.readFileSync(path.join(__dirname, '..', 'sitemap.xml'), 'utf8');
+
+  // Public indexing enabled for /play/, blocked for admin & functions
+  assert.match(playHtml, /<meta name="robots" content="index,follow">/, 'play/index.html must allow search engine indexing');
+  assert.ok(!/<meta name="robots" content="noindex,nofollow">/.test(playHtml), 'play/index.html must not contain noindex,nofollow');
+  assert.match(playHtml, /<link rel="canonical" href="https:\/\/play\.mapolis\.app\/play\/">/, 'Canonical URL must be present');
+  assert.match(playHtml, /<title>Mapolis – Free Interactive World Geography Quiz Game<\/title>/, 'SEO title should be present and within optimal length');
+  assert.match(playHtml, /<meta name="description" content="[^"]{110,160}">/, 'Meta description should be 110-160 characters');
+  assert.match(playHtml, /<meta property="og:title"/, 'OpenGraph og:title tag must be present');
+  assert.match(playHtml, /<meta property="og:image" content="https:\/\/play\.mapolis\.app\/pwa-512x512\.png">/, 'OpenGraph image must use self-hosted asset');
+  assert.match(playHtml, /<meta name="twitter:card" content="summary_large_image">/, 'Twitter summary card meta must be present');
+  assert.match(playHtml, /<script type="application\/ld\+json">[\s\S]*"EducationalApplication"[\s\S]*"WebApplication"|<script type="application\/ld\+json">[\s\S]*"WebApplication"[\s\S]*"EducationalApplication"/, 'JSON-LD schema must declare WebApplication and EducationalApplication');
+  assert.match(playHtml, /<noscript>[\s\S]*Country Cards[\s\S]*Quick Round/, 'Crawler-readable noscript summary should describe core game modes');
+
+  assert.match(adminHtml, /<meta name="robots" content="noindex,nofollow">/, 'Admin portal must remain noindex,nofollow');
+  assert.match(robotsTxt, /Sitemap:\s*https:\/\/play\.mapolis\.app\/sitemap\.xml/);
+  assert.match(robotsTxt, /Disallow:\s*\/play\/admin/);
+  assert.match(sitemapXml, /<loc>https:\/\/play\.mapolis\.app\/play\/<\/loc>/);
+
+  // Welcome modal accuracy checks
+  const welcomeMatch = playHtml.match(/function showBetaWelcome\(\) \{[\s\S]*?\n\}/);
+  assert.ok(welcomeMatch, 'showBetaWelcome must exist');
+  assert.ok(!/trusted friends and family/i.test(welcomeMatch[0]), 'Welcome note must not claim invite-only friends/family');
+  assert.ok(!/On any page, when you click your avatar/i.test(welcomeMatch[0]), 'Welcome note must not claim avatar links from every page');
+  assert.ok(!/full access/i.test(welcomeMatch[0]), 'Welcome note must not claim all avatar packs are unlocked');
+  assert.match(welcomeMatch[0], /Quick Round/i, 'Welcome note must mention Quick Round');
+  assert.match(welcomeMatch[0], /Country Cards/i, 'Welcome note must mention Country Cards');
+  assert.match(welcomeMatch[0], /14 and older|14\+/i, 'Welcome note must accurately reflect 14+ Profile Notes access');
+
+  // Leftover dev copy / debug / scratch artifact checks
+  assert.ok(!/Data coming in Phase 5/i.test(playHtml), 'Stale Phase 5 placeholder text must be removed');
+  assert.ok(!/nova_scotia rawRings/.test(playHtml), 'Dead Nova Scotia debug logging must be removed');
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public')), 'Unused public/ directory with scratch paste artifact must be removed');
+});
+
+test('Section 12: Exhaustive Solo, Back-button, and 728-iteration H2H deck simulations have zero leaks or duplicates', () => {
+  const acorn = require('acorn');
+  const walk = require('acorn-walk');
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const mapDataSrc = fs.readFileSync(path.join(__dirname, '..', 'map-data.js'), 'utf8');
+
+  const scripts = [...playHtml.matchAll(/<script(?![^>]*(?:src=|application\/ld\+json))[^>]*>([\s\S]*?)<\/script>/gi)].map(m => m[1]);
+  const mainScript = scripts.sort((a, b) => b.length - a.length)[0];
+  const ast = acorn.parse(mainScript, { ecmaVersion: 'latest' });
+  const fns = {};
+  walk.simple(ast, {
+    FunctionDeclaration(node) {
+      if (node.id && node.id.name) fns[node.id.name] = mainScript.slice(node.start, node.end);
+    }
+  });
+
+  const needed = [
+    '_classifyWater', 'getContinentData', 'getCombinedContinentData',
+    'buildPool', 'getCardCount', 'shuffleCards', 'initDeck', 'drawCard',
+    'createH2HPRNG', 'seededShuffleH2H', 'makeSoloConfigForH2HPlayer', 'buildH2HDeck'
+  ];
+  const ctx = { window: {}, activeProfile: { id: 'p_nepal', country: 'Nepal', stats: {} }, WORLD_DATA: null };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(
+    mapDataSrc +
+    '\nthis.COUNTRY_DATA = COUNTRY_DATA; this.OCEAN_BODIES = typeof OCEAN_BODIES !== "undefined" ? OCEAN_BODIES : []; this.window = this;\n' +
+    '["EURO","AFRICA","ASIA","NA","SA","OC"].forEach(p => {' +
+    '["_COUNTRIES","_MOUNTAINS","_PENINSULAS","_ISLANDS","_ARCHIPELAGOS","_RIVERS","_WATER_BODIES","_CITIES","_HERITAGE_SITES","_LANGUAGE_QUESTIONS","_TRIVIA_QUESTIONS"].forEach(s => {' +
+    'try { this[p+s] = eval(p+s); } catch(e) {} }); });\n' +
+    'var _dualWaterIds = ["caspian_sea"];\n' +
+    'var _CONTINENT_PREFIXES = { "europe":"EURO", "africa":"AFRICA", "asia":"ASIA", "north-america":"NA", "south-america":"SA", "oceania":"OC" };\n' +
+    'var _ALL_CONTINENT_KEYS = ["europe","africa","asia","north-america","south-america","oceania"];\n' +
+    needed.map(n => { if (!fns[n]) throw new Error('Missing fn: ' + n); return fns[n]; }).join('\n'),
+    ctx
+  );
+
+  const continents = ['globe', 'europe', 'africa', 'asia', 'north-america', 'south-america', 'oceania'];
+  const catsDefault = { countries: true, capitals: true, flags: true, landforms: false, water: false, cities: false, culture: false };
+  const catsAll = { countries: true, capitals: true, flags: true, landforms: true, water: true, cities: true, culture: true };
+
+  // 1. Solo pool & count parity + zero duplicate IDs across all 7 continents x 13 tiers
+  for (const cont of continents) {
+    for (let tier = 1; tier <= 13; tier++) {
+      for (const cats of [catsDefault, catsAll]) {
+        const cfg = { continent: cont, categories: cats, tierCeiling: tier };
+        const cd = ctx.getCombinedContinentData(cont);
+        const pool = ctx.buildPool(cfg, cd);
+        const expectedCount = ctx.getCardCount(cont, cats, tier);
+        assert.equal(pool.length, expectedCount, `getCardCount mismatch for ${cont} tier ${tier}`);
+        const ids = pool.map(c => c.id);
+        assert.equal(new Set(ids).size, ids.length, `Duplicate card IDs found in ${cont} tier ${tier}`);
+      }
+    }
+  }
+
+  // 2. Non-repeating deck + goBackCard sequence preservation
+  const europePool = ctx.buildPool({ continent: 'europe', categories: catsDefault, tierCeiling: 6 }, ctx.getCombinedContinentData('europe'));
+  let simDeck = ctx.initDeck(europePool, 'timed');
+  assert.equal(simDeck.remaining.length, europePool.length);
+  const drawnIds = [];
+  let drawRes;
+  while (true) {
+    drawRes = ctx.drawCard(simDeck);
+    simDeck = drawRes.deck;
+    if (!drawRes.card) break;
+    drawnIds.push(drawRes.card.id);
+  }
+  assert.equal(drawnIds.length, europePool.length, 'Timed solo deck must deal every card once without repeating');
+  assert.equal(new Set(drawnIds).size, europePool.length, 'Timed solo deck must contain zero duplicate draws');
+
+  // Verify unshift back-button semantics keep next card next (not pushed to end)
+  const firstTwo = europePool.slice(0, 2);
+  let testDeck = { mode: 'all', remaining: firstTwo.slice() };
+  const d1 = ctx.drawCard(testDeck);
+  const d2 = ctx.drawCard(d1.deck);
+  d2.deck.remaining.unshift(d2.card);
+  const dRetry = ctx.drawCard(d2.deck);
+  assert.equal(dRetry.card.id, d2.card.id, 'Returning from a card must keep it at the front of remaining');
+
+  // 3. Exhaustive 728-iteration H2H deck test (including low tiers, null opponent continent, and mismatched pairs)
+  const countryListAll = new Set(continents.slice(1));
+  for (const c1 of continents) {
+    for (const c2 of [null, ...continents]) {
+      for (let tier = 1; tier <= 13; tier++) {
+        const s1 = { continent: c1, features: { capitals: true, rivers: true } };
+        const s2 = { continent: c2, features: { flags: true, islands: true } };
+
+        ctx.activeProfile = { id: 'p_nepal', country: 'Nepal', stats: {} };
+        const deckA = ctx.buildH2HDeck(s1, s2, tier, 'match_seed_' + tier);
+        ctx.activeProfile = { id: 'p_peru', country: 'Peru', stats: {} };
+        const deckB = ctx.buildH2HDeck(s1, s2, tier, 'match_seed_' + tier);
+
+        assert.equal(deckA.length, 10, `H2H deck must always have 10 cards (${c1} vs ${c2} tier ${tier})`);
+        assert.equal(new Set(deckA.map(c => c.id)).size, 10, `H2H deck must have 10 unique cards (${c1} vs ${c2} tier ${tier})`);
+        assert.deepEqual(deckA.map(c => c.id), deckB.map(c => c.id), 'H2H deck must ignore player home country for cross-client determinism');
+
+        const ec1 = c1 || c2 || 'globe';
+        const ec2 = c2 || c1 || 'globe';
+        const allowed = (ec1 === 'globe' || ec2 === 'globe')
+          ? new Set(continents)
+          : new Set([ec1, ec2]);
+        for (const card of deckA) {
+          assert.ok(allowed.has(card.continent), `Unmatching continent card "${card.id}" (${card.continent}) leaked into H2H (${c1} vs ${c2} tier ${tier})`);
+        }
+
+        // Swapped argument symmetry check when both explicitly picked
+        if (c2 !== null) {
+          const deckSwap = ctx.buildH2HDeck(s2, s1, tier, 'match_seed_' + tier);
+          assert.deepEqual(deckA.map(c => c.id), deckSwap.map(c => c.id), `H2H deck must be symmetric under (sel1, sel2) swap (${c1} vs ${c2} tier ${tier})`);
+        }
+      }
+    }
+  }
+
+  // 4. Verify mismatched two-continent low-tier H2H pulls from BOTH chosen continents cleanly
+  const euroAfricaLow = ctx.buildH2HDeck({ continent: 'europe', features: {} }, { continent: 'africa', features: {} }, 2, 'ea_low_1');
+  const euroCount = euroAfricaLow.filter(c => c.continent === 'europe').length;
+  const africaCount = euroAfricaLow.filter(c => c.continent === 'africa').length;
+  assert.equal(euroCount + africaCount, 10);
+  assert.ok(euroCount >= 3 && africaCount >= 3, `Expected balanced Europe+Africa deck, got europe=${euroCount}, africa=${africaCount}`);
+
+  // 5. Verify rematch clears _h2h.sharedDeck and bot rematch rotates matchId
+  const startSetupMatch = playHtml.match(/function startH2HSetupScreen\(\) \{[\s\S]*?_h2hSetup = \{/);
+  assert.ok(startSetupMatch, 'startH2HSetupScreen must exist');
+  assert.match(startSetupMatch[0], /_h2h\.sharedDeck\s*=\s*null;/, 'startH2HSetupScreen must reset _h2h.sharedDeck');
+  const botRematchMatches = [...playHtml.matchAll(/_h2h\.matchId\s*=\s*'bot_'[\s\S]{0,200}?startH2HSetupScreen\(\);/g)];
+  assert.ok(botRematchMatches.length >= 2, 'Both bot rematch handlers must generate a fresh bot matchId before launching setup');
+});
+
 
 
 

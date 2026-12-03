@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /play/admin
+Disallow: /play/admin/
+Disallow: /api/
+Disallow: /.netlify/
+
+Sitemap: https://play.mapolis.app/sitemap.xml

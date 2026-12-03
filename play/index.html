@@ -33,13 +33,52 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta http-equiv="X-Content-Type-Options" content="nosniff">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<!-- Private beta: keep search engines out until §10 privacy policy ships
-     and the URL is intended to be shareable. Remove this line at public launch. -->
-<meta name="robots" content="noindex,nofollow">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://play.mapolis.app/play/">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
-<title>Mapolis — Geography Game</title>
+<title>Mapolis – Free Interactive World Geography Quiz Game</title>
+<meta name="description" content="Play Mapolis, a free interactive world geography quiz game. Explore 200 countries, capitals, flags, landforms, water, and cities solo or head-to-head.">
+<meta name="keywords" content="geography game, world geography quiz, interactive map game, capitals quiz, flags quiz, country cards, educational geography, Mapolis">
+<meta name="author" content="Gnapoley LLC">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Mapolis">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://play.mapolis.app/play/">
+<meta property="og:title" content="Mapolis – Free Interactive World Geography Quiz Game">
+<meta property="og:description" content="Explore 200 countries and territories, capitals, flags, mountains, waterways, cities, and UNESCO sites across Solo, Quick Round, Head-to-Head, and Country Cards.">
+<meta property="og:image" content="https://play.mapolis.app/pwa-512x512.png">
+<meta property="og:image:alt" content="Mapolis interactive world geography game">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Mapolis – Free Interactive World Geography Quiz Game">
+<meta name="twitter:description" content="Play Mapolis free: 200 countries, capitals, flags, landforms, water bodies, and Country Cards solo or head-to-head.">
+<meta name="twitter:image" content="https://play.mapolis.app/pwa-512x512.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": ["WebApplication", "EducationalApplication"],
+  "name": "Mapolis",
+  "url": "https://play.mapolis.app/play/",
+  "description": "Free interactive world geography quiz game covering 200 countries and territories, capitals, flags, landforms, water bodies, cities, UNESCO heritage sites, and Country Cards.",
+  "applicationCategory": "EducationalApplication",
+  "educationalUse": "Interactive Geography Quiz",
+  "learningResourceType": "Quiz Game",
+  "operatingSystem": "Any",
+  "browserRequirements": "Requires JavaScript",
+  "inLanguage": "en",
+  "isAccessibleForFree": true,
+  "image": "https://play.mapolis.app/pwa-512x512.png",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
 
 
 <!-- PWA: iOS home screen -->
@@ -69,6 +108,18 @@
 </head>
 
 <body>
+<noscript>
+  <main style="max-width:720px;margin:40px auto;padding:24px;font-family:sans-serif;color:#f5f7ff;background:#060d2e;border-radius:16px;">
+    <h1>Mapolis – Free Interactive World Geography Quiz Game</h1>
+    <p>Explore all 200 countries and territories, capitals, flags, mountain ranges, rivers, lakes, seas, oceans, cities, UNESCO heritage sites, and Country Cards across every continent and the 3D globe.</p>
+    <ul>
+      <li><strong>Quick Round &amp; Solo Mode:</strong> Jump straight in with no sign-in required or track Stars and mastery across profiles.</li>
+      <li><strong>Head-to-Head &amp; Play a Friend:</strong> Compete in 10-card live geography matches on synced regions and topics.</li>
+      <li><strong>Country Cards:</strong> Discover the story and history behind 200 nations and territories.</li>
+    </ul>
+    <p>Please enable JavaScript in your browser to play Mapolis.</p>
+  </main>
+</noscript>
 <div id="page-curtain" style="position:fixed;inset:0;background:var(--bg-deep);z-index:99999;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;transition:opacity 0.6s ease;pointer-events:none;">
   <div style="font-family:'Nunito',sans-serif;font-weight:900;font-size:38px;color:#fff;letter-spacing:.04em;">Mapolis</div>
   <div style="width:40px;height:3px;border-radius:2px;background:rgba(255,255,255,0.15);overflow:hidden;">
@@ -4778,20 +4829,6 @@ function extractPeninsulaFeatures(peninsulaId, penConfigs, worldFeatures) {
   const cfg = penConfigs[peninsulaId];
   if (!cfg) return [];
   const results = [];
-  const _dbg = false;
-  if (_dbg) {
-    const _c = worldFeatures.find(f => +f.id === 124);
-    if (_c) {
-      const _polys = _c.geometry.type==='MultiPolygon' ? _c.geometry.coordinates : [_c.geometry.coordinates];
-      _polys.forEach((poly,i) => {
-        const r=poly[0];
-        const cLon=(r.reduce((s,c)=>s+c[0],0)/r.length).toFixed(1);
-        const cLat=(r.reduce((s,c)=>s+c[1],0)/r.length).toFixed(1);
-        const minLon=Math.min(...r.map(c=>c[0])).toFixed(1), maxLon=Math.max(...r.map(c=>c[0])).toFixed(1);
-        const minLat=Math.min(...r.map(c=>c[1])).toFixed(1), maxLat=Math.max(...r.map(c=>c[1])).toFixed(1);
-      });
-    }
-  }
   for (const countryId of cfg.countryIds) {
     const matchingFeats = worldFeatures.filter(f => +f.id === +countryId);
     if (matchingFeats.length === 0) continue;
@@ -4845,7 +4882,6 @@ function extractPeninsulaFeatures(peninsulaId, penConfigs, worldFeatures) {
       }
     }
 
-    if (_dbg) console.log('nova_scotia rawRings:', rawRings.length, rawRings.map(r=>({pts:r.length,cLon:(r.reduce((s,c)=>s+c[0],0)/r.length).toFixed(1),cLat:(r.reduce((s,c)=>s+c[1],0)/r.length).toFixed(1),minLon:Math.min(...r.map(c=>c[0])).toFixed(1),maxLon:Math.max(...r.map(c=>c[0])).toFixed(1),minLat:Math.min(...r.map(c=>c[1])).toFixed(1),maxLat:Math.max(...r.map(c=>c[1])).toFixed(1)})));
     var countryClipped = [];
     for (const ring of rawRings) {
       var clipped;
@@ -4862,7 +4898,6 @@ function extractPeninsulaFeatures(peninsulaId, penConfigs, worldFeatures) {
         clipped = clipRingToHalfPlane(clipped, cfg.clipHalfPlane[0], cfg.clipHalfPlane[1]);
       }
       if (clipped && clipped.length >= 3) {
-        if (_dbg) console.log('nova_scotia pushed ring pts:', clipped.length);
         countryClipped.push({ type:"Feature", geometry:{ type:"Polygon", coordinates:[clipped] } });
       }
     }
@@ -5506,7 +5541,7 @@ function buildPool(config, cd) {
   const ts = config.cultureSubs || null;
   let pool = [];
 
-  const _hc = activeProfile && activeProfile.country
+  const _hc = (!config.ignoreHomeCountry && activeProfile && activeProfile.country)
     ? (Object.values(COUNTRY_DATA).find(c => c.name === activeProfile.country) || {}).id || null
     : null;
 
@@ -5674,7 +5709,12 @@ function buildPool(config, cd) {
     }
   }
 
-  return pool;
+  const seenCardIds = {};
+  return pool.filter(card => {
+    if (!card || !card.id || seenCardIds[card.id]) return false;
+    seenCardIds[card.id] = true;
+    return true;
+  });
 }
 
 function shuffleCards(list) {
@@ -7236,8 +7276,10 @@ function startH2HSetupScreen() {
     initialOppFeatures   = Object.assign({}, window._lastH2HSetup.oppFeatures);
   }
 
-  // Reset rematch flag after applying
+  // Reset rematch flag and stale match deck/schedule before initializing the new lobby
   _h2h.isRematch = false;
+  _h2h.sharedDeck = null;
+  _h2h.oppSchedule = [];
 
   // Thoroughly reset match gameplay flags for this new upcoming match
   _h2h.youFinished = false;
@@ -7845,6 +7887,7 @@ function makeSoloConfigForH2HPlayer(selection, tierCeiling) {
   return {
     continent: cont,
     tierCeiling: (typeof tierCeiling === 'number' && tierCeiling >= 1) ? tierCeiling : 13,
+    ignoreHomeCountry: true,
     categories: {
       countries: true, // Countries is always the base
       capitals: !!f.capitals,
@@ -7879,13 +7922,22 @@ function buildH2HDeck(sel1, sel2, tierCeiling, matchId) {
   var prng = createH2HPRNG(matchId || 'h2h_match');
   var targetCount = 10;
 
-  // CANONICAL SELECTION ORDER: Sort selections so caller argument order NEVER alters pool composition
-  var str1 = JSON.stringify(sel1 || {});
-  var str2 = JSON.stringify(sel2 || {});
-  var p1Sel = (str1.localeCompare(str2) <= 0) ? sel1 : sel2;
-  var p2Sel = (str1.localeCompare(str2) <= 0) ? sel2 : sel1;
+  // Inherit selected continent if one player has not picked yet (never silently widen null to 'globe')
+  var rawCont1 = (sel1 && sel1.continent) || null;
+  var rawCont2 = (sel2 && sel2.continent) || null;
+  var effCont1 = rawCont1 || rawCont2 || 'globe';
+  var effCont2 = rawCont2 || rawCont1 || 'globe';
 
-  // 1. Run solo mode algorithm for both players selections
+  var normSel1 = { continent: effCont1, features: (sel1 && sel1.features) || {} };
+  var normSel2 = { continent: effCont2, features: (sel2 && sel2.features) || {} };
+
+  // CANONICAL SELECTION ORDER: Sort selections so caller argument order NEVER alters pool composition
+  var str1 = JSON.stringify(normSel1);
+  var str2 = JSON.stringify(normSel2);
+  var p1Sel = (str1.localeCompare(str2) <= 0) ? normSel1 : normSel2;
+  var p2Sel = (str1.localeCompare(str2) <= 0) ? normSel2 : normSel1;
+
+  // 1. Run solo mode algorithm for both players' normalized selections
   var p1Cfg = makeSoloConfigForH2HPlayer(p1Sel, tierCeiling);
   var p2Cfg = makeSoloConfigForH2HPlayer(p2Sel, tierCeiling);
 
@@ -7922,22 +7974,40 @@ function buildH2HDeck(sel1, sel2, tierCeiling, matchId) {
     pickedIds[cc.id] = true;
   }
 
-  // Determine fallback continent (STRICTLY prioritize the mutually agreed or chosen continent, NEVER globe unless both picked globe)
-  var fallbackCont = (p1Cfg.continent && p1Cfg.continent !== 'globe')
-    ? p1Cfg.continent
-    : ((p2Cfg.continent && p2Cfg.continent !== 'globe') ? p2Cfg.continent : 'globe');
-  var fallbackCd = ((typeof getCombinedContinentData === 'function') ? getCombinedContinentData(fallbackCont) : null) || cd1 || cd2;
+  // Strictly scope fallback continents to chosen region(s) — never leak unmatching continents
+  var fallbackContinents = (p1Cfg.continent === 'globe' || p2Cfg.continent === 'globe')
+    ? ['globe']
+    : (p1Cfg.continent === p2Cfg.continent ? [p1Cfg.continent] : [p1Cfg.continent, p2Cfg.continent].sort());
 
-  // If fewer than 5 country cards in pool, step up tier ceiling inside fallbackCont so 5 countries are guaranteed
+  function buildH2HFallbackCards(baseCatsCfg, stepTier) {
+    var perContLists = fallbackContinents.map(function(fc) {
+      var fcd = (typeof getCombinedContinentData === 'function') ? getCombinedContinentData(fc) : null;
+      if (!fcd) return [];
+      var cfg = Object.assign({ continent: fc, tierCeiling: stepTier, ignoreHomeCountry: true }, baseCatsCfg);
+      var list = buildPool(cfg, fcd) || [];
+      list.sort(function(a, b) { return a.id.localeCompare(b.id); });
+      return seededShuffleH2H(list, prng);
+    });
+    if (perContLists.length === 1) return perContLists[0];
+    var interleaved = [];
+    var seenLocal = {};
+    var maxLen = Math.max.apply(null, perContLists.map(function(l) { return l.length; }));
+    for (var idx = 0; idx < maxLen; idx++) {
+      for (var k = 0; k < perContLists.length; k++) {
+        var item = perContLists[k][idx];
+        if (item && !seenLocal[item.id]) {
+          seenLocal[item.id] = true;
+          interleaved.push(item);
+        }
+      }
+    }
+    return interleaved;
+  }
+
+  // If fewer than 5 country cards in pool, step up tier ceiling inside chosen continent(s)
   if (gameDeck.length < 5) {
     for (var stepTier = Math.max(2, (typeof tierCeiling === 'number' ? tierCeiling : 1) + 1); stepTier <= 13 && gameDeck.length < 5; stepTier++) {
-      var steppedCountries = buildPool({
-        continent: fallbackCont,
-        tierCeiling: stepTier,
-        categories: { countries: true }
-      }, fallbackCd);
-      steppedCountries.sort(function(a, b) { return a.id.localeCompare(b.id); });
-      steppedCountries = seededShuffleH2H(steppedCountries, prng);
+      var steppedCountries = buildH2HFallbackCards({ categories: { countries: true } }, stepTier);
       for (var si = 0; si < steppedCountries.length && gameDeck.length < 5; si++) {
         var sc = steppedCountries[si];
         if (!pickedIds[sc.id]) {
@@ -7957,17 +8027,10 @@ function buildH2HDeck(sel1, sel2, tierCeiling, matchId) {
     pickedIds[rc.id] = true;
   }
 
-  // 5. Fallback pad: If pool is still smaller than 10 total:
-  // Step up country tiers within the chosen continent (fallbackCont) first!
+  // 5. Fallback pad: step up country tiers within the chosen continent(s) first!
   if (gameDeck.length < targetCount) {
     for (var padTier = Math.max(2, (typeof tierCeiling === 'number' ? tierCeiling : 1) + 1); padTier <= 13 && gameDeck.length < targetCount; padTier++) {
-      var padStepCountries = buildPool({
-        continent: fallbackCont,
-        tierCeiling: padTier,
-        categories: { countries: true }
-      }, fallbackCd);
-      padStepCountries.sort(function(a, b) { return a.id.localeCompare(b.id); });
-      padStepCountries = seededShuffleH2H(padStepCountries, prng);
+      var padStepCountries = buildH2HFallbackCards({ categories: { countries: true } }, padTier);
       for (var psi = 0; psi < padStepCountries.length && gameDeck.length < targetCount; psi++) {
         var psc = padStepCountries[psi];
         if (!pickedIds[psc.id]) {
@@ -7978,19 +8041,14 @@ function buildH2HDeck(sel1, sel2, tierCeiling, matchId) {
     }
   }
 
-  // 6. Absolute last resort (only if the continent itself physically has fewer than 10 countries across ALL tiers 1-13, like Oceania):
-  // Draw additional features from that continent (e.g. capitals, rivers, mountains), still within fallbackCont!
+  // 6. Absolute last resort within chosen continent(s) if total countries < 10
   if (gameDeck.length < targetCount) {
-    var contFeatures = buildPool({
-      continent: fallbackCont,
-      tierCeiling: 13,
+    var contFeatures = buildH2HFallbackCards({
       categories: { countries: true, capitals: true, flags: true, landforms: true, water: true, cities: true },
       waterSubs: { rivers: true, lakes: true, seas: true, oceans: true, gulfs: true, straits: true },
       landformSubs: { mountains: true, peninsulas: true, islands: true, archipelagos: true },
       citySubs: { cities: true, heritage: true }
-    }, fallbackCd);
-    contFeatures.sort(function(a, b) { return a.id.localeCompare(b.id); });
-    contFeatures = seededShuffleH2H(contFeatures, prng);
+    }, 13);
     for (var cfi = 0; cfi < contFeatures.length && gameDeck.length < targetCount; cfi++) {
       var cfc = contFeatures[cfi];
       if (!pickedIds[cfc.id]) {
@@ -8926,6 +8984,7 @@ function renderH2HResults() {
         updateH2HRematchUi();
         if (typeof AudioMgr !== 'undefined' && AudioMgr.bubble) AudioMgr.bubble();
         setTimeout(function() {
+          _h2h.matchId = 'bot_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
           H2H.transition('matched');
           startH2HSetupScreen();
         }, 350);
@@ -8944,6 +9003,7 @@ function renderH2HResults() {
           updateH2HRematchUi();
           if (typeof AudioMgr !== 'undefined' && AudioMgr.pop) AudioMgr.pop();
           setTimeout(function() {
+            _h2h.matchId = 'bot_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
             H2H.transition('matched');
             startH2HSetupScreen();
           }, 350);
@@ -9846,7 +9906,7 @@ function goBackCard() {
   if (_game.mapInstance) clearHighlights(_game.mapInstance.g);
   hideFeedback();
 
-  _game.deck.remaining.push(_game.currentQ);
+  _game.deck.remaining.unshift(_game.currentQ);
 
   _game.currentQ = _game.history.pop();
   _game._qStart = Date.now();
@@ -10071,17 +10131,24 @@ function getCardCount(continent, categories, tierCeiling, waterSubs, landformSub
         const mountains = window[prefix + '_MOUNTAINS'];
         count += (mountains ? mountains.filter(m => !m.tier || m.tier <= tierCeiling).length : 0);
       }
+      const _seenLand = {};
       if (!ls || ls.peninsulas) {
         const peninsulas = window[prefix + '_PENINSULAS'];
-        count += (peninsulas ? peninsulas.filter(p => !p.tier || p.tier <= tierCeiling).length : 0);
+        if (peninsulas) peninsulas.forEach(p => {
+          if ((!p.tier || p.tier <= tierCeiling) && !_seenLand[p.id]) { _seenLand[p.id] = true; count++; }
+        });
       }
       if (!ls || ls.islands) {
         const islands = window[prefix + '_ISLANDS'];
-        count += (islands ? islands.filter(i => !i.tier || i.tier <= tierCeiling).length : 0);
+        if (islands) islands.forEach(i => {
+          if ((!i.tier || i.tier <= tierCeiling) && !_seenLand[i.id]) { _seenLand[i.id] = true; count++; }
+        });
       }
       if (!ls || ls.archipelagos) {
         const archipelagos = window[prefix + '_ARCHIPELAGOS'];
-        count += (archipelagos ? archipelagos.filter(a => !a.tier || a.tier <= tierCeiling).length : 0);
+        if (archipelagos) archipelagos.forEach(a => {
+          if ((!a.tier || a.tier <= tierCeiling) && !_seenLand[a.id]) { _seenLand[a.id] = true; count++; }
+        });
       }
     }
     if (categories.water) {
@@ -10498,11 +10565,11 @@ function renderSetupSubPage(viewKey) {
   html += '<div class="summary">';
   html += `<strong>${cardCount}</strong> cards · ${diffLabel} · ${modeLabel}`;
   if (cardCount === 0 && anyCat) {
-    html += '<br><span style="color:var(--dim);font-size:11px">Data coming in Phase 5 — categories will populate then</span>';
+    html += '<br><span style="color:var(--wrong,#ff6b6b);font-size:11px">No cards match this level — raise Difficulty or toggle more categories</span>';
   }
   html += '</div>';
 
-  const canStart = anyCat;
+  const canStart = anyCat && cardCount > 0;
   html += `<button class="start-btn ${canStart ? 'ready' : 'disabled'}" id="btn-start" ${canStart ? '' : 'disabled'}>`;
   html += setupState.mode === 'timed' ? `Let's Go! · ${fmtDuration(setupState.duration)}` : "Let's Go! · All Cards";
   html += '</button>';
@@ -12944,15 +13011,13 @@ function showBetaWelcome() {
   overlay.className = "nsg-modal-overlay";
   overlay.innerHTML = `
     <div class="nsg-modal">
-      <h3>👋 Hello!</h3>
+      <h3>👋 Welcome to Mapolis!</h3>
       <div class="nsg-body">
-        <p>Hello and thank you. If you are reading this, it means you are in the group of trusted friends and family members I have asked to play my geography game.</p>
-        <p>On any page, when you click your avatar image it will take you to your profile page. There you will find a button to send me notes. Check out head-to-head mode, stats/leaderboard, and in-game rewards. (Most avatar types and associated assets will be purchasable with accumulated stars, but I wanted everyone here to have full access.)</p>
-        <p>You can use an anonymous screen name. Send me honest opinions, critiques, and notes — anything that looks wrong, glitches, or has incorrect information, please let me know.</p>
-        <p>There are a few more details I need to build out, but I am anxious to get this beta version out and start testing data flows. If you have a friend you think might enjoy it, feel free to share the link.</p>
-        <p style="margin-bottom:0;">Thanks for spending time on my game — and especially thank you for your opinions, critiques, and debugging help…hope you like it!!!</p>
+        <p>Thanks for joining the Mapolis soft beta! Explore world geography across 200 countries and territories, capitals, flags, landforms, waterways, cities, UNESCO heritage sites, and Country Cards.</p>
+        <p>Jump straight into a <strong>Quick Round</strong> with no sign-in required, or create a profile to save Stars and stats in Solo Mode, unlock Blobby avatar packs and Wildlife Preserve animals, and challenge opponents in Head-to-Head and Play a Friend (for verified 14+ accounts).</p>
+        <p style="margin-bottom:0;">Spot something off or have feedback? Players 14 and older can open their Profile page anytime and tap <strong>Notes</strong> to message the developer directly. Have fun exploring!</p>
       </div>
-      <button class="nsg-btn-primary" id="btn-beta-ok">Let us Go! ⭐</button>
+      <button class="nsg-btn-primary" id="btn-beta-ok">Let's Go! ⭐</button>
     </div>
   `;
   document.body.appendChild(overlay);

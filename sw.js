@@ -1,7 +1,7 @@
 // Mapolis Service Worker - Offline Asset Pre-caching
 // Version: mapolis-v5-pre-beta6
 
-const CACHE_NAME = 'mapolis-cache-v26';
+const CACHE_NAME = 'mapolis-cache-v27';
 
 // Core assets required for 100% offline solo gameplay on classroom tablets
 const PRECACHE_ASSETS = [
@@ -16,7 +16,7 @@ const PRECACHE_ASSETS = [
   '/assets/shared.js',
   '/assets/features-prebeta6.js',
   '/env.js',
-  // Required TopoJSON & Game Data for Solo Mode & World Atlas
+  // Required TopoJSON & Game Data for Solo Mode & Country Cards
   '/data/countries-50m.json',
   '/data/genesis-cards.json',
   '/map-data.js',

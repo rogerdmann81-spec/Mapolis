@@ -2,7 +2,7 @@
  * Mapolis Pre-Beta6 Feature Module
  * - Compliance-Safe Friends, Exact Handle/Code Search, Clickable Leaderboard Player Cards,
  *   Instant 6-Character Private H2H Rooms & Direct Challenges (Friendly vs Ranked)
- * - Always-Unlocked World Atlas & Country Genesis Cards (200 countries/territories)
+ * - Always-Unlocked Country Cards (200 countries/territories)
  *   with live D3 TopoJSON country silhouettes
  */
 (function (root) {
@@ -1919,7 +1919,7 @@
     }, 5000);
   }
 
-  // ── 5. Always-Unlocked World Atlas & Country Genesis Cards ───────────────
+  // ── 5. Always-Unlocked Country Cards (200 countries/territories) ─────────
 
   var _genesisCache = null;
   var _genesisPromise = null;
