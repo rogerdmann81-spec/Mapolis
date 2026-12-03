@@ -2916,9 +2916,8 @@
       html += '</section>';
     }
 
-    // Quiet footer link to Lines on a Map (s-solidarity)
-    html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;">' +
-      '<button id="gc-lines-link" style="background:none;border:none;color:#93c5fd;font-size:12px;font-weight:700;cursor:pointer;padding:0;text-align:left;">Learn why borders matter → Lines on a Map</button>' +
+    // Footer actions
+    html += '<div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:18px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);font-size:12px;">' +
       '<button id="gc-done" style="padding:7px 14px;border-radius:9px;border:1px solid var(--border);background:rgba(255,255,255,.06);color:#fff;font-size:12px;font-weight:700;cursor:pointer;">Done</button>' +
       '</div>';
 
@@ -2960,10 +2959,6 @@
 
     m.sheet.querySelector('#gc-close').addEventListener('click', function () { m.overlay.remove(); });
     m.sheet.querySelector('#gc-done').addEventListener('click', function () { m.overlay.remove(); });
-    m.sheet.querySelector('#gc-lines-link').addEventListener('click', function () {
-      m.overlay.remove();
-      if (typeof window.go === 'function') window.go('s-solidarity');
-    });
 
     // Draw live D3 TopoJSON silhouette
     var silEl = m.sheet.querySelector('#gc-silhouette');

@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v24'/, 'sw.js must be bumped to mapolis-cache-v24');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v25'/, 'sw.js must be bumped to mapolis-cache-v25');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1159,6 +1159,8 @@ test('Section 10: Country Cards modal and entry buttons use "Country Cards" bran
   assert.match(featSrc, /Could not load Country Cards right now\./, 'Error message must read Country Cards');
   assert.match(featSrc, /Solo play and Country Cards work offline\./, 'Offline banner must refer to Country Cards');
   assert.match(featSrc, /Tap to open Country Card/, 'Globe hover readout must say Country Card');
+  assert.ok(!/Learn why borders matter/i.test(featSrc), 'Country card modal must not include Learn why borders matter footer link');
+  assert.ok(!/gc-lines-link/.test(featSrc), 'Country card modal must not include gc-lines-link');
 });
 
 
