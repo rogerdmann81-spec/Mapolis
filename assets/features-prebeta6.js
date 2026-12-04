@@ -1924,6 +1924,7 @@
   var _genesisCache = null;
   var _genesisPromise = null;
   var _topoCache = null;
+  var _topoRawCache = null;
   var _atlasState = {
     view: 'list', // 'list' | 'globe'
     continent: 'all',
@@ -1980,6 +1981,7 @@
   async function loadTopoFeatures() {
     if (_topoCache) return _topoCache;
     if (window.WORLD_DATA && window.WORLD_DATA.objects && window.WORLD_DATA.objects.countries && window.topojson) {
+      _topoRawCache = window.WORLD_DATA;
       _topoCache = window.topojson.feature(window.WORLD_DATA, window.WORLD_DATA.objects.countries).features;
       return _topoCache;
     }
@@ -1988,6 +1990,7 @@
       if (!resp.ok) return null;
       var topo = await resp.json();
       if (window.topojson && topo && topo.objects && topo.objects.countries) {
+        _topoRawCache = topo;
         _topoCache = window.topojson.feature(topo, topo.objects.countries).features;
         return _topoCache;
       }
@@ -2264,14 +2267,20 @@
     if (loadingEl) loadingEl.style.display = 'none';
 
     var features = rawFeatures.slice();
+    var extraLandFeatures = [];
+    var extraBorderFeatures = [];
     if (window.EURO_KOSOVO_FEATURE && !features.some(function (f) { return Number(f.id) === 383; })) {
       features.push(window.EURO_KOSOVO_FEATURE);
+      extraBorderFeatures.push(window.EURO_KOSOVO_FEATURE);
     }
     if (window.SA_FRENCH_GUIANA_FEATURE && !features.some(function (f) { return Number(f.id) === 254; })) {
       features.push(window.SA_FRENCH_GUIANA_FEATURE);
+      extraBorderFeatures.push(window.SA_FRENCH_GUIANA_FEATURE);
     }
     if (window.OC_TUVALU_FEATURE && !features.some(function (f) { return Number(f.id) === 798; })) {
       features.push(window.OC_TUVALU_FEATURE);
+      extraLandFeatures.push(window.OC_TUVALU_FEATURE);
+      extraBorderFeatures.push(window.OC_TUVALU_FEATURE);
     }
 
     var ctx = canvas.getContext('2d');
@@ -2279,38 +2288,19 @@
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     var baseRadius = 172;
 
-    function decimateRing(ring) {
-      if (!Array.isArray(ring) || ring.length <= 32) return ring;
-      var step = ring.length > 180 ? 4 : (ring.length > 72 ? 3 : 2);
-      var out = [];
-      for (var k = 0; k < ring.length - 1; k += step) out.push(ring[k]);
-      out.push(ring[ring.length - 1]);
-      return out.length >= 4 ? out : ring;
+    var topoRaw = _topoRawCache || (window.WORLD_DATA && window.WORLD_DATA.objects && window.WORLD_DATA.objects.countries ? window.WORLD_DATA : null);
+    var mergedLand = null;
+    var countryBorderMesh = null;
+    if (topoRaw && topoRaw.objects && topoRaw.objects.countries && window.topojson) {
+      try {
+        mergedLand = window.topojson.merge(topoRaw, topoRaw.objects.countries.geometries);
+        countryBorderMesh = window.topojson.mesh(topoRaw, topoRaw.objects.countries);
+      } catch (_) {}
     }
 
-    function decimateFeature(feat) {
-      if (!feat || !feat.geometry) return feat;
-      var g = feat.geometry;
-      if (g.type === 'Polygon') {
-        return { type: 'Feature', id: feat.id, geometry: { type: 'Polygon', coordinates: g.coordinates.map(decimateRing) } };
-      }
-      if (g.type === 'MultiPolygon') {
-        return {
-          type: 'Feature',
-          id: feat.id,
-          geometry: {
-            type: 'MultiPolygon',
-            coordinates: g.coordinates.map(function (poly) { return poly.map(decimateRing); })
-          }
-        };
-      }
-      return feat;
-    }
-
-    var renderFeatures = features.map(decimateFeature);
     var projection = window.d3.geoOrthographic()
       .clipAngle(90)
-      .precision(2.5);
+      .precision(0.5);
     var pathGen = window.d3.geoPath(projection, ctx);
 
     function syncCanvasSize() {
@@ -2356,24 +2346,46 @@
       ctx.arc(cx, cy, sphereR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Countries — batch standard countries into 1 fill+stroke pass (100x faster on mobile)
-      var borderWidth = Math.max(0.45, Math.min(1.0, 0.6 * Math.sqrt(_atlasGlobe.zoom)));
+      // Seamless merged landmasses + single-pass TopoJSON border mesh (no seam gaps)
+      var borderWidth = Math.max(0.5, Math.min(1.0, 0.6 * Math.sqrt(_atlasGlobe.zoom)));
       var hoveredFeat = null;
       var selectedFeat = null;
 
-      ctx.beginPath();
-      for (var i = 0; i < renderFeatures.length; i++) {
-        var feat = renderFeatures[i];
+      for (var i = 0; i < features.length; i++) {
+        var feat = features[i];
         var numId = Number(feat.id);
-        if (_atlasGlobe.selectedNumId === numId) { selectedFeat = feat; continue; }
-        if (_atlasGlobe.hoveredNumId === numId && cardsByNumId[numId]) { hoveredFeat = feat; continue; }
-        pathGen(feat);
+        if (_atlasGlobe.selectedNumId === numId) selectedFeat = feat;
+        else if (_atlasGlobe.hoveredNumId === numId && cardsByNumId[numId]) hoveredFeat = feat;
       }
+
       ctx.fillStyle = 'rgba(100,190,80,0.78)';
       ctx.strokeStyle = 'rgba(142,218,118,0.95)';
       ctx.lineWidth = borderWidth;
-      ctx.fill();
-      ctx.stroke();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      if (mergedLand && countryBorderMesh) {
+        ctx.beginPath();
+        pathGen(mergedLand);
+        for (var ei = 0; ei < extraLandFeatures.length; ei++) {
+          pathGen(extraLandFeatures[ei]);
+        }
+        ctx.fill();
+
+        ctx.beginPath();
+        pathGen(countryBorderMesh);
+        for (var bi = 0; bi < extraBorderFeatures.length; bi++) {
+          pathGen(extraBorderFeatures[bi]);
+        }
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        for (var fi = 0; fi < features.length; fi++) {
+          pathGen(features[fi]);
+        }
+        ctx.fill();
+        ctx.stroke();
+      }
 
       if (hoveredFeat) {
         ctx.beginPath();
