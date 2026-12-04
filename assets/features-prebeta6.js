@@ -471,68 +471,190 @@
     };
   }
 
-  function filterGenesisCards(cardsList, filters, assetIndex) {
-    const list = Array.isArray(cardsList) ? cardsList : Object.values(cardsList || {});
-    const f = filters || {};
-    const cont = f.continent || 'all';
-    const origin = f.originType || 'all';
-    const q = String(f.search || '').trim().toLowerCase();
-    const idx = assetIndex || (q && typeof window !== 'undefined' ? buildGameAssetIndex(window) : null);
+  function normalizeAtlasSearchText(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\u0131/g, 'i')
+      .replace(/[\u02bb\u2018\u2019`]/g, "'")
+      .replace(/&/g, ' and ')
+      .toLowerCase()
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
 
-    return list.filter(c => {
-      if (!c) return false;
-      if (cont !== 'all' && c.continent !== cont) return false;
-      if (origin !== 'all' && c.originType !== origin) return false;
-      if (q) {
-        const parts = [
-          c.name || '',
-          c.capital || '',
+  function _stripPunctSearch(normStr) {
+    return String(normStr || '')
+      .replace(/[.'’\-_,/()]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function _startsWordQuery(hayNorm, qNorm) {
+    if (!hayNorm || !qNorm) return false;
+    var escaped = qNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var re = new RegExp('(?:^|[^a-z0-9])' + escaped);
+    return re.test(hayNorm);
+  }
+
+  var ATLAS_SEARCH_ALIASES = {
+    usa: ['usa', 'us', 'u.s.', 'u.s.a.', 'united states of america', 'america', 'american'],
+    uk: ['uk', 'u.k.', 'britain', 'great britain', 'england', 'scotland', 'wales', 'northern ireland', 'british'],
+    uae: ['uae', 'u.a.e.', 'emirates'],
+    ivory_coast: ['ivory coast', "cote d'ivoire", 'cote divoire'],
+    cape_verde: ['cabo verde', 'cape verde'],
+    eswatini: ['swaziland', 'eswatini'],
+    myanmar: ['burma', 'myanmar'],
+    czech: ['czechia', 'czech republic'],
+    east_timor: ['timor-leste', 'timor leste', 'east timor'],
+    drc: ['democratic republic of the congo', 'dr congo', 'congo-kinshasa', 'zaire', 'drc'],
+    congo: ['republic of the congo', 'congo-brazzaville'],
+    vatican: ['holy see', 'vatican city'],
+    netherlands: ['holland', 'the netherlands'],
+    turkey: ['turkiye', 'turkey'],
+    north_mac: ['macedonia', 'fyrom', 'north macedonia'],
+    palestine: ['west bank', 'gaza', 'palestinian territories'],
+    south_korea: ['republic of korea', 'rok'],
+    north_korea: ['dprk', 'democratic peoples republic of korea'],
+    st_kitts: ['saint kitts and nevis', 'st kitts'],
+    st_lucia: ['saint lucia', 'st lucia'],
+    st_vincent: ['saint vincent and the grenadines', 'st vincent'],
+    sao_tome: ['sao tome and principe', 'sao tome'],
+    trinidad: ['trinidad and tobago'],
+    antigua: ['antigua and barbuda'],
+    bosnia: ['bosnia and herzegovina'],
+    png: ['png', 'papua new guinea']
+  };
+
+  function filterGenesisCards(cardsList, filters, assetIndex) {
+    var list = Array.isArray(cardsList) ? cardsList : Object.values(cardsList || {});
+    var f = filters || {};
+    var cont = f.continent || 'all';
+    var origin = f.originType || 'all';
+    var qRaw = String(f.search || '');
+    var qNorm = normalizeAtlasSearchText(qRaw);
+    var qCompact = _stripPunctSearch(qNorm);
+    var idx = assetIndex || (qNorm && typeof window !== 'undefined' ? buildGameAssetIndex(window) : null);
+
+    var matches = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!c) continue;
+      if (cont !== 'all' && c.continent !== cont) continue;
+      if (origin !== 'all' && c.originType !== origin) continue;
+
+      if (!qNorm) {
+        matches.push({ card: c, rank: 0 });
+        continue;
+      }
+
+      var nameNorm = normalizeAtlasSearchText(c.name || '');
+      var nameCompact = _stripPunctSearch(nameNorm);
+      var capNorm = normalizeAtlasSearchText(c.capital || '');
+      var capCompact = _stripPunctSearch(capNorm);
+      var idNorm = normalizeAtlasSearchText(String(c.id || '').replace(/_/g, ' '));
+      var aliases = ATLAS_SEARCH_ALIASES[c.id] || [];
+      var aliasNorms = aliases.map(function (a) { return normalizeAtlasSearchText(a); });
+      var aliasCompacts = aliasNorms.map(function (a) { return _stripPunctSearch(a); });
+
+      var rank = -1;
+      var exactAlias = aliasNorms.some(function (a, ai) {
+        return a === qNorm || (qCompact && aliasCompacts[ai] === qCompact);
+      });
+      if (nameNorm === qNorm || (qCompact && nameCompact === qCompact) || idNorm === qNorm || capNorm === qNorm || exactAlias) {
+        rank = 0;
+      } else if (
+        nameNorm.indexOf(qNorm) === 0 ||
+        (qCompact && nameCompact.indexOf(qCompact) === 0) ||
+        capNorm.indexOf(qNorm) === 0 ||
+        (qCompact && capCompact.indexOf(qCompact) === 0) ||
+        aliasNorms.some(function (a, ai) { return a.indexOf(qNorm) === 0 || (qCompact && aliasCompacts[ai].indexOf(qCompact) === 0); })
+      ) {
+        rank = 1;
+      } else if (
+        (qCompact.length <= 3
+          ? (_startsWordQuery(nameNorm, qNorm) || (qCompact && _startsWordQuery(nameCompact, qCompact)) ||
+             _startsWordQuery(capNorm, qNorm) || (qCompact && _startsWordQuery(capCompact, qCompact)) ||
+             _startsWordQuery(idNorm, qNorm) ||
+             aliasNorms.some(function (a, ai) { return _startsWordQuery(a, qNorm) || (qCompact && _startsWordQuery(aliasCompacts[ai], qCompact)); }))
+          : (nameNorm.indexOf(qNorm) !== -1 ||
+             (qCompact && nameCompact.indexOf(qCompact) !== -1) ||
+             capNorm.indexOf(qNorm) !== -1 ||
+             (qCompact && capCompact.indexOf(qCompact) !== -1) ||
+             idNorm.indexOf(qNorm) !== -1 ||
+             aliasNorms.some(function (a, ai) { return a.indexOf(qNorm) !== -1 || (qCompact && aliasCompacts[ai].indexOf(qCompact) !== -1); })))
+      ) {
+        rank = 2;
+      } else {
+        var structuredParts = [
           c.modernYear || '',
-          c.originLabel || '',
-          c.id || ''
+          c.originLabel || ''
         ];
+        var proseParts = [];
         if (c.environment) {
-          if (c.environment.biomeLabel) parts.push(c.environment.biomeLabel);
-          if (c.environment.summary) parts.push(c.environment.summary);
+          if (c.environment.biomeLabel) structuredParts.push(c.environment.biomeLabel);
+          if (c.environment.summary) proseParts.push(c.environment.summary);
           (c.environment.landFeatureIds || []).forEach(function (ref) {
             if (!ref || !ref.id) return;
-            const item = idx && idx[ref.type] && idx[ref.type][ref.id];
-            parts.push(item ? (item.name || item.label || ref.id) : ref.id.replace(/_/g, ' '));
+            var item = idx && idx[ref.type] && idx[ref.type][ref.id];
+            structuredParts.push(item ? (item.name || item.label || ref.id) : ref.id.replace(/_/g, ' '));
           });
           (c.environment.waterFeatureIds || []).forEach(function (ref) {
             if (!ref || !ref.id) return;
-            const item = idx && idx[ref.type] && idx[ref.type][ref.id];
-            parts.push(item ? (item.name || item.label || ref.id) : ref.id.replace(/_/g, ' '));
+            var item = idx && idx[ref.type] && idx[ref.type][ref.id];
+            structuredParts.push(item ? (item.name || item.label || ref.id) : ref.id.replace(/_/g, ' '));
           });
           (c.environment.animalIds || []).forEach(function (aid) {
-            const a = idx && idx.animal && idx.animal[aid];
-            parts.push(a ? a.name : String(aid).replace(/^a_/, '').replace(/_/g, ' '));
+            var a = idx && idx.animal && idx.animal[aid];
+            structuredParts.push(a ? a.name : String(aid).replace(/^a_/, '').replace(/_/g, ' '));
           });
         }
         if (c.culture) {
           (c.culture.heritageIds || []).forEach(function (hid) {
-            const h = idx && idx.heritage && idx.heritage[hid];
-            parts.push(h ? (h.name || h.label || hid) : String(hid).replace(/_/g, ' '));
+            var h = idx && idx.heritage && idx.heritage[hid];
+            structuredParts.push(h ? (h.name || h.label || hid) : String(hid).replace(/_/g, ' '));
           });
           (c.culture.cityIds || []).forEach(function (cid) {
-            const ci = idx && idx.city && idx.city[cid];
-            parts.push(ci ? (ci.name || ci.label || cid) : String(cid).replace(/_/g, ' '));
+            var ci = idx && idx.city && idx.city[cid];
+            structuredParts.push(ci ? (ci.name || ci.label || cid) : String(cid).replace(/_/g, ' '));
           });
           (c.culture.languageIds || []).forEach(function (lid) {
-            const meta = LANGUAGE_DISPLAY_META[lid];
-            const la = idx && idx.language && idx.language[lid];
-            if (meta) parts.push(meta.name + ' ' + (meta.note || ''));
-            else parts.push(la ? (la.label || lid) : String(lid).replace(/^lang_/, '').replace(/_/g, ' '));
+            var meta = LANGUAGE_DISPLAY_META[lid];
+            var la = idx && idx.language && idx.language[lid];
+            if (meta) structuredParts.push(meta.name + ' ' + (meta.note || ''));
+            else structuredParts.push(la ? (la.label || lid) : String(lid).replace(/^lang_/, '').replace(/_/g, ' '));
           });
           (c.culture.triviaItems || []).forEach(function (ti) {
-            if (ti && ti.fact) parts.push(ti.fact);
+            if (ti && ti.fact) proseParts.push(ti.fact);
           });
         }
-        const hay = parts.join(' ').toLowerCase();
-        if (!hay.includes(q)) return false;
+        var structuredHay = normalizeAtlasSearchText(structuredParts.join(' '));
+        var structuredCompact = _stripPunctSearch(structuredHay);
+        var matchedStructured = qCompact.length <= 3
+          ? (_startsWordQuery(structuredHay, qNorm) || (qCompact && _startsWordQuery(structuredCompact, qCompact)))
+          : (structuredHay.indexOf(qNorm) !== -1 || (qCompact && structuredCompact.indexOf(qCompact) !== -1));
+        if (matchedStructured) {
+          rank = 3;
+        } else if (proseParts.length > 0) {
+          var proseHay = normalizeAtlasSearchText(proseParts.join(' '));
+          var proseCompact = _stripPunctSearch(proseHay);
+          var matchedProse = qCompact.length <= 3
+            ? (_startsWordQuery(proseHay, qNorm) || (qCompact && _startsWordQuery(proseCompact, qCompact)))
+            : (proseHay.indexOf(qNorm) !== -1 || (qCompact && proseCompact.indexOf(qCompact) !== -1));
+          if (matchedProse) rank = 4;
+        }
       }
-      return true;
-    }).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+      if (rank >= 0) {
+        matches.push({ card: c, rank: rank });
+      }
+    }
+
+    matches.sort(function (a, b) {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      return (a.card.name || '').localeCompare(b.card.name || '');
+    });
+    return matches.map(function (m) { return m.card; });
   }
 
   const ATLAS_GLOBE_TARGETS = {
@@ -620,6 +742,8 @@
       TRIVIA_KIND_META,
       LANGUAGE_DISPLAY_META,
       ATLAS_GLOBE_TARGETS,
+      ATLAS_SEARCH_ALIASES,
+      normalizeAtlasSearchText,
       normalizeFriendQuery,
       normalizeRoomCodeInput,
       formatRoomCodeDisplay,
@@ -2061,71 +2185,20 @@
     paintAtlasDOM(rootEl, data);
   }
 
-  function paintAtlasDOM(rootEl, data) {
-    stopAtlasGlobe();
+  function renderAtlasListContent(contentEl, data) {
+    if (!contentEl) return;
     var allCards = _getCardsArray(data);
-    var filtered = filterGenesisCards(allCards, _atlasState);
-    var isGlobe = _atlasState.view === 'globe';
+    var filtered = filterGenesisCards(allCards, _atlasState, getLiveGameAssetIndex());
+    var html = '';
 
-    var html = '<div style="width:100%;max-width:760px;margin:0 auto;padding:14px 14px 40px;box-sizing:border-box;color:#eef2ff;overflow-x:hidden;">';
-
-    // Top row
-    html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;width:100%;">' +
-      '<button id="btn-atlas-back" style="background:none;border:none;color:var(--dim);font-size:13px;font-weight:700;padding:6px 0;cursor:pointer;flex-shrink:0;">← Back</button>' +
-      '<div style="font-family:\'Space Mono\',monospace;font-size:11px;color:var(--dim);white-space:nowrap;">' + (isGlobe ? allCards.length + ' countries &amp; territories' : (filtered.length + ' / ' + allCards.length + ' entries')) + '</div>' +
-      '</div>';
-
-    // Header
-    html += '<div style="margin-bottom:12px;">' +
-      '<h2 style="font-family:\'Fredoka One\',sans-serif;font-size:25px;color:#fff;margin:0;line-height:1.15;">Country Cards</h2>' +
-      '<div style="font-size:13px;color:var(--dim);margin-top:4px;line-height:1.4;">Explore modern borders, environments, physical features, and cultural highlights across all 200 entries.</div>' +
-      '</div>';
-
-    // View Mode Switcher (A-Z List vs Spinning Globe)
-    html += '<div role="tablist" aria-label="Country Cards view mode" style="display:flex;width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:12px;padding:3px;gap:4px;margin-bottom:12px;box-sizing:border-box;">' +
-      '<button id="atlas-view-list" role="tab" aria-selected="' + (!isGlobe ? 'true' : 'false') + '" style="flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:none;font-size:13px;font-weight:800;cursor:pointer;background:' + (!isGlobe ? 'var(--blue)' : 'transparent') + ';color:' + (!isGlobe ? '#fff' : 'var(--dim)') + ';">📋 A–Z List</button>' +
-      '<button id="atlas-view-globe" role="tab" aria-selected="' + (isGlobe ? 'true' : 'false') + '" style="flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:none;font-size:13px;font-weight:800;cursor:pointer;background:' + (isGlobe ? 'var(--blue)' : 'transparent') + ';color:' + (isGlobe ? '#fff' : 'var(--dim)') + ';">🌍 Spinning Globe</button>' +
-      '</div>';
-
-    if (!isGlobe) {
-      // Search + Origin Filter row (wraps cleanly on narrow mobile screens)
-      html += '<div style="display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-bottom:10px;box-sizing:border-box;">' +
-        '<input id="atlas-search" type="search" value="' + esc(_atlasState.search) + '" placeholder="Search country, capital, biome, landmark, or festival…" style="flex:1 1 175px;min-width:0;width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--bg-panel);color:#fff;font-size:13px;box-sizing:border-box;">' +
-        '<select id="atlas-origin-filter" aria-label="Filter by border origin" style="flex:1 1 140px;min-width:0;max-width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--bg-panel);color:#e2e8f0;font-size:12px;font-weight:700;cursor:pointer;box-sizing:border-box;">' +
-        '  <option value="all"' + (_atlasState.originType === 'all' ? ' selected' : '') + '>All Origins</option>';
-      Object.keys(ORIGIN_META).forEach(function (key) {
-        var meta = ORIGIN_META[key];
-        html += '<option value="' + key + '"' + (_atlasState.originType === key ? ' selected' : '') + '>' + meta.icon + ' ' + esc(meta.label) + '</option>';
-      });
-      html += '</select></div>';
-    }
-
-    // Interactive Continent Filter / Jump Tabs
-    html += '<div style="display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:6px;margin-bottom:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch;box-sizing:border-box;">';
-    CONTINENT_META.forEach(function (c) {
-      var active = _atlasState.continent === c.id;
-      html += '<button class="atlas-cont-tab" data-cont="' + c.id + '" style="flex-shrink:0;padding:7px 12px;border-radius:9px;border:1px solid ' + (active ? 'var(--blue)' : 'var(--border)') + ';background:' + (active ? 'var(--blue)' : 'var(--bg-panel)') + ';color:' + (active ? '#fff' : 'var(--dim)') + ';font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">' + esc(c.label) + '</button>';
-    });
-    html += '</div>';
-
-    if (isGlobe) {
-      html += '<div style="width:100%;background:var(--bg-panel);border:1px solid var(--border);border-radius:18px;padding:14px 12px 16px;box-sizing:border-box;text-align:center;">' +
-        '<div style="font-size:12px;color:#a8c8e0;margin-bottom:10px;">Drag to spin · Pinch or use +/− to zoom · Tap any country to open its card</div>' +
-        '<div id="atlas-globe-stage" style="position:relative;width:min(100%, 400px);aspect-ratio:1/1;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;">' +
-        '  <canvas id="atlas-globe-canvas" style="width:100%;height:100%;display:block;border-radius:50%;"></canvas>' +
-        '  <div id="atlas-globe-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--dim);pointer-events:none;">Loading globe…</div>' +
-        '</div>' +
-        '<div id="atlas-globe-readout" style="margin-top:12px;min-height:22px;font-size:13px;font-weight:700;color:#e2e8f0;">Tap any country on the globe to read its story</div>' +
-        '<div style="display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px;">' +
-        '  <button id="atlas-zoom-out" aria-label="Zoom out" style="width:36px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--bg-deep);color:#fff;font-family:\'Space Mono\',monospace;font-size:16px;font-weight:700;cursor:pointer;">−</button>' +
-        '  <span id="atlas-zoom-val" style="min-width:44px;font-family:\'Space Mono\',monospace;font-size:12px;color:#cbd5e1;">1.0×</span>' +
-        '  <button id="atlas-zoom-in" aria-label="Zoom in" style="width:36px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--bg-deep);color:#fff;font-family:\'Space Mono\',monospace;font-size:16px;font-weight:700;cursor:pointer;">+</button>' +
-        '  <button id="atlas-spin-toggle" style="padding:7px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-deep);color:#cbd5e1;font-size:12px;font-weight:700;cursor:pointer;">' + (_atlasGlobe.spinning ? '⏸ Pause' : '▶ Spin') + '</button>' +
-        '  <button id="atlas-globe-reset" style="padding:7px 12px;border-radius:9px;border:1px solid var(--border);background:transparent;color:var(--dim);font-size:12px;font-weight:700;cursor:pointer;">↺ Reset</button>' +
-        '</div>' +
+    if (filtered.length === 0) {
+      var hasScopeFilter = (_atlasState.continent && _atlasState.continent !== 'all') || (_atlasState.originType && _atlasState.originType !== 'all');
+      html += '<div style="text-align:center;padding:40px 16px;color:var(--dim);font-size:13px;">' +
+        '<div>No countries match that filter.</div>' +
+        ((hasScopeFilter || _atlasState.search)
+          ? '<button id="atlas-reset-filters" type="button" style="margin-top:12px;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg-panel);color:#93c5fd;font-size:12px;font-weight:700;cursor:pointer;">Reset Filters</button>'
+          : '') +
         '</div>';
-    } else if (filtered.length === 0) {
-      html += '<div style="text-align:center;padding:40px 16px;color:var(--dim);font-size:13px;">No countries match that filter.</div>';
     } else {
       // Country Grid (single-elevation cards with large framed flag panel filling right side)
       var NON_RECT_FLAGS = { np: true, ch: true, va: true };
@@ -2154,11 +2227,10 @@
       html += '</div>';
     }
 
-    html += '</div>';
-    rootEl.innerHTML = html;
+    contentEl.innerHTML = html;
 
     // Seamless offline emoji fallback if any flag image cannot load
-    rootEl.querySelectorAll('.atlas-flag-img').forEach(function (img) {
+    contentEl.querySelectorAll('.atlas-flag-img').forEach(function (img) {
       img.addEventListener('error', function () {
         var fb = img.getAttribute('data-fallback') || '🏳️';
         var span = document.createElement('span');
@@ -2167,6 +2239,99 @@
         if (img.parentNode) img.parentNode.replaceChild(span, img);
       }, { once: true });
     });
+
+    contentEl.querySelectorAll('.atlas-card-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openGenesisCard(btn.getAttribute('data-cid'));
+      });
+    });
+
+    var resetFiltersBtn = contentEl.querySelector('#atlas-reset-filters');
+    if (resetFiltersBtn) {
+      resetFiltersBtn.addEventListener('click', function () {
+        _atlasState.search = '';
+        _atlasState.continent = 'all';
+        _atlasState.originType = 'all';
+        var rootEl = document.getElementById('atlas-root');
+        if (rootEl) paintAtlasDOM(rootEl, data);
+      });
+    }
+  }
+
+  function paintAtlasDOM(rootEl, data) {
+    stopAtlasGlobe();
+    var isGlobe = _atlasState.view === 'globe';
+
+    var html = '<div style="width:100%;max-width:760px;margin:0 auto;padding:14px 14px 40px;box-sizing:border-box;color:#eef2ff;overflow-x:hidden;">';
+
+    // Top row
+    html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;width:100%;">' +
+      '<button id="btn-atlas-back" style="background:none;border:none;color:var(--dim);font-size:13px;font-weight:700;padding:6px 0;cursor:pointer;flex-shrink:0;">← Back</button>' +
+      '</div>';
+
+    // Header
+    html += '<div style="margin-bottom:12px;">' +
+      '<h2 style="font-family:\'Fredoka One\',sans-serif;font-size:25px;color:#fff;margin:0;line-height:1.15;">Country Cards</h2>' +
+      '<div style="font-size:13px;color:var(--dim);margin-top:4px;line-height:1.4;">Explore modern borders, environments, physical features, and cultural highlights across all 200 entries.</div>' +
+      '</div>';
+
+    // View Mode Switcher (A-Z List vs Spinning Globe)
+    html += '<div role="tablist" aria-label="Country Cards view mode" style="display:flex;width:100%;background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:12px;padding:3px;gap:4px;margin-bottom:12px;box-sizing:border-box;">' +
+      '<button id="atlas-view-list" role="tab" aria-selected="' + (!isGlobe ? 'true' : 'false') + '" style="flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:none;font-size:13px;font-weight:800;cursor:pointer;background:' + (!isGlobe ? 'var(--blue)' : 'transparent') + ';color:' + (!isGlobe ? '#fff' : 'var(--dim)') + ';">📋 A–Z List</button>' +
+      '<button id="atlas-view-globe" role="tab" aria-selected="' + (isGlobe ? 'true' : 'false') + '" style="flex:1;min-width:0;padding:9px 10px;border-radius:9px;border:none;font-size:13px;font-weight:800;cursor:pointer;background:' + (isGlobe ? 'var(--blue)' : 'transparent') + ';color:' + (isGlobe ? '#fff' : 'var(--dim)') + ';">🌍 Spinning Globe</button>' +
+      '</div>';
+
+    if (!isGlobe) {
+      // Search + Origin Filter row (persistent controls, never destroyed on typing)
+      html += '<div style="display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-bottom:10px;box-sizing:border-box;">' +
+        '<div style="position:relative;flex:1 1 175px;min-width:0;width:100%;">' +
+        '  <input id="atlas-search" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Search country cards" value="' + esc(_atlasState.search) + '" placeholder="Search country, capital, biome, landmark…" style="width:100%;padding:10px 34px 10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--bg-panel);color:#fff;font-size:16px;line-height:1.25;box-sizing:border-box;">' +
+        '  <button id="atlas-search-clear" type="button" aria-label="Clear search" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:50%;border:none;background:rgba(255,255,255,0.12);color:#cbd5e1;font-size:12px;font-weight:800;cursor:pointer;display:' + (_atlasState.search ? 'flex' : 'none') + ';align-items:center;justify-content:center;padding:0;line-height:1;">✕</button>' +
+        '</div>' +
+        '<select id="atlas-origin-filter" aria-label="Filter by border origin" style="flex:1 1 140px;min-width:0;max-width:100%;padding:10px 12px;border-radius:11px;border:1px solid var(--border);background:var(--bg-panel);color:#e2e8f0;font-size:13px;font-weight:700;cursor:pointer;box-sizing:border-box;">' +
+        '  <option value="all"' + (_atlasState.originType === 'all' ? ' selected' : '') + '>All Origins</option>';
+      Object.keys(ORIGIN_META).forEach(function (key) {
+        var meta = ORIGIN_META[key];
+        html += '<option value="' + key + '"' + (_atlasState.originType === key ? ' selected' : '') + '>' + meta.icon + ' ' + esc(meta.label) + '</option>';
+      });
+      html += '</select></div>';
+    }
+
+    // Interactive Continent Filter / Jump Tabs
+    html += '<div style="display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:6px;margin-bottom:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch;box-sizing:border-box;">';
+    CONTINENT_META.forEach(function (c) {
+      var active = _atlasState.continent === c.id;
+      html += '<button class="atlas-cont-tab" data-cont="' + c.id + '" style="flex-shrink:0;padding:7px 12px;border-radius:9px;border:1px solid ' + (active ? 'var(--blue)' : 'var(--border)') + ';background:' + (active ? 'var(--blue)' : 'var(--bg-panel)') + ';color:' + (active ? '#fff' : 'var(--dim)') + ';font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;">' + esc(c.label) + '</button>';
+    });
+    html += '</div>';
+
+    html += '<div id="atlas-content" style="width:100%;box-sizing:border-box;">';
+    if (isGlobe) {
+      html += '<div style="width:100%;background:var(--bg-panel);border:1px solid var(--border);border-radius:18px;padding:14px 12px 16px;box-sizing:border-box;text-align:center;">' +
+        '<div style="font-size:12px;color:#a8c8e0;margin-bottom:10px;">Drag to spin · Pinch or use +/− to zoom · Tap any country to open its card</div>' +
+        '<div id="atlas-globe-stage" style="position:relative;width:min(100%, 400px);aspect-ratio:1/1;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;">' +
+        '  <canvas id="atlas-globe-canvas" style="width:100%;height:100%;display:block;border-radius:50%;"></canvas>' +
+        '  <div id="atlas-globe-loading" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--dim);pointer-events:none;">Loading globe…</div>' +
+        '</div>' +
+        '<div id="atlas-globe-readout" style="margin-top:12px;min-height:22px;font-size:13px;font-weight:700;color:#e2e8f0;">Tap any country on the globe to read its story</div>' +
+        '<div style="display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px;">' +
+        '  <button id="atlas-zoom-out" aria-label="Zoom out" style="width:36px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--bg-deep);color:#fff;font-family:\'Space Mono\',monospace;font-size:16px;font-weight:700;cursor:pointer;">−</button>' +
+        '  <span id="atlas-zoom-val" style="min-width:44px;font-family:\'Space Mono\',monospace;font-size:12px;color:#cbd5e1;">1.0×</span>' +
+        '  <button id="atlas-zoom-in" aria-label="Zoom in" style="width:36px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--bg-deep);color:#fff;font-family:\'Space Mono\',monospace;font-size:16px;font-weight:700;cursor:pointer;">+</button>' +
+        '  <button id="atlas-spin-toggle" style="padding:7px 12px;border-radius:9px;border:1px solid var(--border);background:var(--bg-deep);color:#cbd5e1;font-size:12px;font-weight:700;cursor:pointer;">' + (_atlasGlobe.spinning ? '⏸ Pause' : '▶ Spin') + '</button>' +
+        '  <button id="atlas-globe-reset" style="padding:7px 12px;border-radius:9px;border:1px solid var(--border);background:transparent;color:var(--dim);font-size:12px;font-weight:700;cursor:pointer;">↺ Reset</button>' +
+        '</div>' +
+        '</div>';
+    }
+    html += '</div>';
+
+    html += '</div>';
+    rootEl.innerHTML = html;
+
+    var contentEl = rootEl.querySelector('#atlas-content');
+    if (!isGlobe && contentEl) {
+      renderAtlasListContent(contentEl, data);
+    }
 
     var backBtn = rootEl.querySelector('#btn-atlas-back');
     if (backBtn) backBtn.addEventListener('click', function () {
@@ -2190,16 +2355,32 @@
     });
 
     var searchEl = rootEl.querySelector('#atlas-search');
+    var clearBtn = rootEl.querySelector('#atlas-search-clear');
+    function syncSearchResults() {
+      if (!searchEl) return;
+      _atlasState.search = searchEl.value;
+      if (clearBtn) clearBtn.style.display = _atlasState.search ? 'flex' : 'none';
+      if (contentEl) renderAtlasListContent(contentEl, data);
+    }
     if (searchEl) {
-      searchEl.addEventListener('input', function () {
-        _atlasState.search = searchEl.value;
-        var pos = searchEl.selectionStart;
-        paintAtlasDOM(rootEl, data);
-        var nextInput = rootEl.querySelector('#atlas-search');
-        if (nextInput) {
-          nextInput.focus();
-          try { nextInput.setSelectionRange(pos, pos); } catch (_) {}
+      searchEl.addEventListener('input', syncSearchResults);
+      searchEl.addEventListener('search', syncSearchResults);
+      searchEl.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          searchEl.blur();
+        } else if (e.key === 'Escape' && searchEl.value) {
+          e.stopPropagation();
+          searchEl.value = '';
+          syncSearchResults();
         }
+      });
+    }
+    if (clearBtn && searchEl) {
+      clearBtn.addEventListener('click', function () {
+        searchEl.value = '';
+        syncSearchResults();
+        searchEl.focus();
       });
     }
 
@@ -2207,7 +2388,7 @@
     if (originSel) {
       originSel.addEventListener('change', function () {
         _atlasState.originType = originSel.value;
-        paintAtlasDOM(rootEl, data);
+        if (contentEl) renderAtlasListContent(contentEl, data);
       });
     }
 
@@ -2215,23 +2396,17 @@
       tab.addEventListener('click', function () {
         var cont = tab.getAttribute('data-cont');
         _atlasState.continent = cont;
+        rootEl.querySelectorAll('.atlas-cont-tab').forEach(function (b) {
+          var act = b.getAttribute('data-cont') === cont;
+          b.style.borderColor = act ? 'var(--blue)' : 'var(--border)';
+          b.style.background = act ? 'var(--blue)' : 'var(--bg-panel)';
+          b.style.color = act ? '#fff' : 'var(--dim)';
+        });
         if (_atlasState.view === 'globe' && _atlasGlobe.api) {
-          rootEl.querySelectorAll('.atlas-cont-tab').forEach(function (b) {
-            var act = b.getAttribute('data-cont') === cont;
-            b.style.borderColor = act ? 'var(--blue)' : 'var(--border)';
-            b.style.background = act ? 'var(--blue)' : 'var(--bg-panel)';
-            b.style.color = act ? '#fff' : 'var(--dim)';
-          });
           _atlasGlobe.api.flyToContinent(cont);
-        } else {
-          paintAtlasDOM(rootEl, data);
+        } else if (contentEl) {
+          renderAtlasListContent(contentEl, data);
         }
-      });
-    });
-
-    rootEl.querySelectorAll('.atlas-card-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        openGenesisCard(btn.getAttribute('data-cid'));
       });
     });
 

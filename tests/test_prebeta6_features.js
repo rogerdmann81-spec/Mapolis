@@ -421,7 +421,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v28'/, 'sw.js must be bumped to mapolis-cache-v28');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v29'/, 'sw.js must be bumped to mapolis-cache-v29');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -555,7 +555,10 @@ test('Section 2: Oceania antimeridian projection, Puerto Rico ID, divided/multi-
   assert.equal(md.OC_TUVALU_FEATURE.geometry.type, 'MultiPolygon');
   assert.ok(md.OC_TUVALU_FEATURE.geometry.coordinates.length >= 3);
   assert.match(playHtml, /ALL_FEATURES\.push\(OC_TUVALU_FEATURE\)/);
-  assert.match(featSrc, /allCards\.length \+ ' countries &amp; territories'/);
+  const genesisCards = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'genesis-cards.json'), 'utf8')).cards;
+  assert.equal(genesisCards.length, 200);
+  const tuvaluCard = genesisCards.find(c => c.id === 'tuvalu');
+  assert.ok(tuvaluCard && tuvaluCard.numId === 798);
 });
 
 test('Section 3: COUNTRY_DATA sync (200), Equatorial Guinea capital, UNESCO replacements, deduplication, water typos, trivia fixes', () => {
@@ -1173,6 +1176,24 @@ test('Section 10: Country Cards modal and entry buttons use "Country Cards" bran
   assert.ok(!/decimateRing/.test(featSrc), 'Country Cards globe must not decimate individual country rings (causes border gaps)');
   assert.match(featSrc, /topojson\.merge\(topoRaw,\s*topoRaw\.objects\.countries\.geometries\)/, 'Country Cards globe must render contiguous merged landmass');
   assert.match(featSrc, /topojson\.mesh\(topoRaw,\s*topoRaw\.objects\.countries\)/, 'Country Cards globe must stroke unified TopoJSON border mesh');
+
+  // Top entries counter removed and search updates #atlas-content without destroying #atlas-search
+  assert.ok(!/\/\s*'\s*\+\s*allCards\.length\s*\+\s*' entries/.test(featSrc), 'Country Cards header must not display X / 200 entries counter');
+  assert.match(featSrc, /id="atlas-content"/, 'Country Cards must isolate results in #atlas-content so #atlas-search stays mounted');
+  assert.match(featSrc, /function renderAtlasListContent\(contentEl, data\)/, 'Country Cards must update #atlas-content via renderAtlasListContent');
+
+  // Search supports diacritic folding, aliases, and accurate relevance ranking
+  const dataset = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'genesis-cards.json'), 'utf8'));
+  const prebeta6 = require('../assets/features-prebeta6.js');
+  assert.equal(prebeta6.filterGenesisCards(dataset.cards, { search: 'brasilia' })[0].id, 'brazil');
+  assert.equal(prebeta6.filterGenesisCards(dataset.cards, { search: 'cote' })[0].id, 'ivory_coast');
+  assert.equal(prebeta6.filterGenesisCards(dataset.cards, { search: 'sao tome' })[0].id, 'sao_tome');
+  assert.equal(prebeta6.filterGenesisCards(dataset.cards, { search: 'america' })[0].id, 'usa');
+  const usaIds = prebeta6.filterGenesisCards(dataset.cards, { search: 'usa' }).map(c => c.id);
+  assert.equal(usaIds[0], 'usa');
+  assert.ok(!usaIds.includes('israel') && !usaIds.includes('zambia'), 'usa search must not falsely match Jerusalem or Lusaka');
+  assert.equal(prebeta6.filterGenesisCards(dataset.cards, { search: 'holland' })[0].id, 'netherlands');
+  assert.equal(prebeta6.filterGenesisCards(dataset.cards, { search: 'england' })[0].id, 'uk');
 });
 
 test('Section 11: SEO indexing, sitemap, robots.txt, updated Beta Welcome copy, and repo cleanliness', () => {
