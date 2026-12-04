@@ -1201,9 +1201,9 @@ test('Section 11: SEO indexing, sitemap, robots.txt, updated Beta Welcome copy, 
   assert.ok(!/trusted friends and family/i.test(welcomeMatch[0]), 'Welcome note must not claim invite-only friends/family');
   assert.ok(!/On any page, when you click your avatar/i.test(welcomeMatch[0]), 'Welcome note must not claim avatar links from every page');
   assert.ok(!/full access/i.test(welcomeMatch[0]), 'Welcome note must not claim all avatar packs are unlocked');
-  assert.match(welcomeMatch[0], /Quick Round/i, 'Welcome note must mention Quick Round');
-  assert.match(welcomeMatch[0], /Country Cards/i, 'Welcome note must mention Country Cards');
-  assert.match(welcomeMatch[0], /14 and older|14\+/i, 'Welcome note must accurately reflect 14+ Profile Notes access');
+  assert.match(welcomeMatch[0], /Thank you for playing Mapolis!/, 'Welcome note must include updated greeting');
+  assert.match(welcomeMatch[0], /informative country cards/i, 'Welcome note must mention informative country cards');
+  assert.match(welcomeMatch[0], /dev notes button/i, 'Welcome note must reference the dev notes button on the profile page');
 
   // Leftover dev copy / debug / scratch artifact checks
   assert.ok(!/Data coming in Phase 5/i.test(playHtml), 'Stale Phase 5 placeholder text must be removed');
