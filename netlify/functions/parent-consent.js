@@ -20,6 +20,44 @@ const CANONICAL_PLAY_ORIGIN = 'https://play.mapolis.app';
 const recentConsentRequests = new Map();
 const recentConfirmEmails = new Map();
 
+function resolveSafePlayOrigin(rawOrigin) {
+  if (!rawOrigin || typeof rawOrigin !== 'string') return CANONICAL_PLAY_ORIGIN;
+  const trimmed = rawOrigin.trim().replace(/\/+$/, '');
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:') {
+      if (
+        host === 'play.mapolis.app' ||
+        host === 'mapolis.app' ||
+        host === 'mapolis-play.netlify.app' ||
+        /^[a-z0-9-]+--mapolis-play\.netlify\.app$/.test(host)
+      ) {
+        return parsed.origin;
+      }
+    } else if (
+      parsed.protocol === 'http:' &&
+      (host === 'localhost' || host === '127.0.0.1')
+    ) {
+      return parsed.origin;
+    }
+  } catch (_) {}
+  return CANONICAL_PLAY_ORIGIN;
+}
+
+function getHeaderOrigin(headers) {
+  if (!headers || typeof headers !== 'object') return '';
+  const direct = headers.origin || headers.Origin || '';
+  if (direct) return direct;
+  const ref = headers.referer || headers.Referer || '';
+  if (ref) {
+    try {
+      return new URL(ref).origin;
+    } catch (_) {}
+  }
+  return '';
+}
+
 function cleanSupabaseUrl(url) {
   if (!url) return 'https://tbibeuwpollcrlvowcpg.supabase.co';
   return url.trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
@@ -203,8 +241,9 @@ async function handleRequestParentConsent(body) {
   }
 
   const token = buildConsentToken(secret, { playerId, handle, email, birthYear, country });
-  const approveUrl = `${CANONICAL_PLAY_ORIGIN}/play/?action=parent-consent&token=${encodeURIComponent(token)}`;
-  const privacyUrl = `${CANONICAL_PLAY_ORIGIN}/play/#compliance`;
+  const playOrigin = resolveSafePlayOrigin((body && (body.origin || body._reqOrigin)) || '');
+  const approveUrl = `${playOrigin}/play/?action=parent-consent&token=${encodeURIComponent(token)}`;
+  const privacyUrl = `${playOrigin}/play/#compliance`;
   const safeSubjectHandle = sanitizeHeaderText(handle) || 'Player';
 
   const subject = `Action Required: Approve Mapolis cloud sync for ${safeSubjectHandle} (expires in 72 hours)`;
@@ -294,6 +333,160 @@ async function handleRequestParentConsent(body) {
   }
 }
 
+async function verifyCallerSupabaseUid(accessToken, supabaseUrl, apiKey) {
+  if (!accessToken || typeof accessToken !== 'string' || !supabaseUrl || !apiKey) return null;
+  const trimmed = accessToken.trim();
+  if (trimmed.length < 20) return null;
+  try {
+    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: {
+        'apikey': apiKey,
+        'Authorization': `Bearer ${trimmed}`
+      }
+    });
+    if (!res.ok) return null;
+    const user = await res.json().catch(() => null);
+    if (user && isValidPlayerId(user.id)) return user.id;
+  } catch (_) {}
+  return null;
+}
+
+function buildActivationPatch(existingRow, verifiedAuthUid, initialProfile, verifiedEmail, verifiedAt) {
+  const safeStats = Object.assign(
+    {},
+    (initialProfile && initialProfile.stats && typeof initialProfile.stats === 'object') ? initialProfile.stats : {},
+    (existingRow && existingRow.stats && typeof existingRow.stats === 'object') ? existingRow.stats : {},
+    {
+      parentConsentStatus: 'verified',
+      parentConsentMethod: 'email_plus',
+      parentConsentVerifiedAt:
+        (existingRow && existingRow.stats && existingRow.stats.parentConsentVerifiedAt) || verifiedAt
+    }
+  );
+  const patch = {
+    parent_email: verifiedEmail,
+    stats: safeStats,
+    updated_at: new Date().toISOString()
+  };
+
+  if (verifiedAuthUid && (!existingRow || !existingRow.auth_uid || existingRow.auth_uid === verifiedAuthUid)) {
+    patch.auth_uid = verifiedAuthUid;
+  }
+  if (
+    (!existingRow || !existingRow.password_hash) &&
+    initialProfile &&
+    typeof initialProfile.passwordHash === 'string' &&
+    initialProfile.passwordHash.trim().length >= 16
+  ) {
+    patch.password_hash = initialProfile.passwordHash.trim();
+  }
+  if (initialProfile && typeof initialProfile === 'object') {
+    if ((!existingRow || !existingRow.avatar_face) && typeof initialProfile.avatarFace === 'string' && initialProfile.avatarFace) {
+      patch.avatar_face = initialProfile.avatarFace.slice(0, 16);
+    }
+    if ((!existingRow || !existingRow.avatar_svg) && typeof initialProfile.avatarSvg === 'string' && /^data:image\/svg\+xml/i.test(initialProfile.avatarSvg)) {
+      patch.avatar_svg = initialProfile.avatarSvg;
+    }
+    if ((!existingRow || !existingRow.avatar_selections) && initialProfile.avatarSelections && typeof initialProfile.avatarSelections === 'object') {
+      patch.avatar_selections = initialProfile.avatarSelections;
+    }
+    if ((!existingRow || !Array.isArray(existingRow.badges) || existingRow.badges.length === 0) && Array.isArray(initialProfile.badges)) {
+      patch.badges = initialProfile.badges;
+    }
+    if ((!existingRow || !Array.isArray(existingRow.accessories) || existingRow.accessories.length === 0) && Array.isArray(initialProfile.accessories)) {
+      patch.accessories = initialProfile.accessories;
+    }
+    if ((!existingRow || !existingRow.cr) && Number.isFinite(Number(initialProfile.cr))) {
+      patch.cr = Math.max(0, Math.round(Number(initialProfile.cr)));
+    }
+  }
+  return patch;
+}
+
+async function handleInspectParentConsent(body) {
+  const token = (body && body.token ? String(body.token) : '').trim();
+  if (!token) {
+    return { status: 200, data: { ok: false, valid: false, reason: 'invalid', error: 'Missing parental approval token.' } };
+  }
+  const secret = getSigningSecret();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = cleanSupabaseUrl(process.env.SUPABASE_URL);
+  if (!secret) {
+    return { status: 500, data: { ok: false, valid: false, reason: 'config', error: 'Server configuration error' } };
+  }
+
+  const verification = verifyConsentToken(token, secret);
+  if (!verification.valid) {
+    if (verification.reason === 'expired' && verification.payload) {
+      const expMs = Number(verification.payload.exp) * 1000;
+      return {
+        status: 200,
+        data: {
+          ok: false,
+          valid: false,
+          reason: 'expired',
+          handle: verification.payload.h || 'Player',
+          email: verification.payload.e || '',
+          expiredAt: Number.isFinite(expMs) ? new Date(expMs).toISOString() : null,
+          error: 'This 72-hour parental approval link has expired. No cloud data was stored — your child can request a fresh link from their Profile.'
+        }
+      };
+    }
+    return {
+      status: 200,
+      data: {
+        ok: false,
+        valid: false,
+        reason: 'invalid',
+        error: 'This parental approval link is invalid or incomplete.'
+      }
+    };
+  }
+
+  const { playerId, handle, email, exp } = verification.payload;
+  let alreadyApproved = false;
+  let verifiedAt = null;
+  if (serviceKey) {
+    try {
+      const qUrl = `${supabaseUrl}/rest/v1/profiles?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,parent_email,stats`;
+      const qRes = await fetch(qUrl, {
+        headers: {
+          'apikey': serviceKey,
+          'Authorization': `Bearer ${serviceKey}`
+        }
+      });
+      if (qRes.ok) {
+        const rows = await qRes.json();
+        if (Array.isArray(rows) && rows.length > 0) {
+          const row = rows[0];
+          if ((row.parent_email || '').trim().toLowerCase() === email && row.stats && row.stats.parentConsentStatus === 'verified') {
+            alreadyApproved = true;
+            verifiedAt = row.stats.parentConsentVerifiedAt || null;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const remainingHours = Math.max(0, Math.ceil((exp - nowSec) / 3600));
+  return {
+    status: 200,
+    data: {
+      ok: true,
+      valid: true,
+      alreadyApproved,
+      verifiedAt,
+      playerId,
+      handle,
+      email,
+      exp,
+      expiresAt: new Date(exp * 1000).toISOString(),
+      remainingHours
+    }
+  };
+}
+
 async function handleConfirmParentConsent(body) {
   const token = (body && body.token ? String(body.token) : '').trim();
   const confirmed = Boolean(body && body.confirmed === true);
@@ -309,6 +502,7 @@ async function handleConfirmParentConsent(body) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const supabaseUrl = cleanSupabaseUrl(process.env.SUPABASE_URL);
   const resendApiKey = process.env.RESEND_API_KEY || process.env.Resendrecoveryapi;
+  const playOrigin = resolveSafePlayOrigin((body && (body.origin || body._reqOrigin)) || '');
 
   if (!secret || !serviceKey) {
     return { status: 500, data: { ok: false, error: 'Server configuration error' } };
@@ -324,11 +518,17 @@ async function handleConfirmParentConsent(body) {
 
   const { playerId, handle, email, birthYear, country } = verification.payload;
   const verifiedAt = new Date().toISOString();
+  const initialProfile = (body && body.initialProfile && typeof body.initialProfile === 'object') ? body.initialProfile : null;
+  const verifiedAuthUid = await verifyCallerSupabaseUid(
+    body && body.accessToken,
+    supabaseUrl,
+    process.env.SUPABASE_ANON_KEY || serviceKey
+  );
 
   // Inspect existing profile row if any (for idempotency and ownership safety)
   let existingRow = null;
   try {
-    const qUrl = `${supabaseUrl}/rest/v1/profiles?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,handle,parent_email,stats`;
+    const qUrl = `${supabaseUrl}/rest/v1/profiles?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,auth_uid,handle,parent_email,password_hash,avatar_face,avatar_svg,avatar_selections,badges,accessories,cr,stats`;
     const qRes = await fetch(qUrl, {
       headers: {
         'apikey': serviceKey,
@@ -353,11 +553,7 @@ async function handleConfirmParentConsent(body) {
 
   // Create or update consented profile in Supabase
   try {
-    const mergedStats = Object.assign({}, (existingRow && existingRow.stats) || {}, {
-      parentConsentStatus: 'verified',
-      parentConsentMethod: 'email_plus',
-      parentConsentVerifiedAt: (existingRow && existingRow.stats && existingRow.stats.parentConsentVerifiedAt) || verifiedAt
-    });
+    const patchBody = buildActivationPatch(existingRow, verifiedAuthUid, initialProfile, email, verifiedAt);
 
     if (existingRow) {
       const patchRes = await fetch(`${supabaseUrl}/rest/v1/profiles?player_id=eq.${encodeURIComponent(playerId)}`, {
@@ -368,11 +564,7 @@ async function handleConfirmParentConsent(body) {
           'Content-Type': 'application/json',
           'Prefer': 'return=minimal'
         },
-        body: JSON.stringify({
-          parent_email: email,
-          stats: mergedStats,
-          updated_at: verifiedAt
-        })
+        body: JSON.stringify(patchBody)
       });
       if (!patchRes.ok) {
         const errText = await patchRes.text();
@@ -380,6 +572,25 @@ async function handleConfirmParentConsent(body) {
         return { status: 502, data: { ok: false, error: 'Failed to activate cloud sync' } };
       }
     } else {
+      const insertBody = Object.assign({
+        player_id: playerId,
+        handle: handle,
+        birth_year: birthYear,
+        country: country || null,
+        parent_email: email,
+        stats: patchBody.stats,
+        cr: patchBody.cr !== undefined ? patchBody.cr : 0,
+        badges: patchBody.badges || [],
+        accessories: patchBody.accessories || [],
+        created_at: verifiedAt,
+        updated_at: verifiedAt
+      },
+      patchBody.auth_uid ? { auth_uid: patchBody.auth_uid } : {},
+      patchBody.password_hash ? { password_hash: patchBody.password_hash } : {},
+      patchBody.avatar_face ? { avatar_face: patchBody.avatar_face } : {},
+      patchBody.avatar_svg ? { avatar_svg: patchBody.avatar_svg } : {},
+      patchBody.avatar_selections ? { avatar_selections: patchBody.avatar_selections } : {});
+
       const insertRes = await fetch(`${supabaseUrl}/rest/v1/profiles`, {
         method: 'POST',
         headers: {
@@ -388,19 +599,7 @@ async function handleConfirmParentConsent(body) {
           'Content-Type': 'application/json',
           'Prefer': 'return=minimal'
         },
-        body: JSON.stringify({
-          player_id: playerId,
-          handle: handle,
-          birth_year: birthYear,
-          country: country || null,
-          parent_email: email,
-          stats: mergedStats,
-          cr: 0,
-          badges: [],
-          accessories: [],
-          created_at: verifiedAt,
-          updated_at: verifiedAt
-        })
+        body: JSON.stringify(insertBody)
       });
       if (!insertRes.ok) {
         const errText = await insertRes.text();
@@ -420,8 +619,8 @@ async function handleConfirmParentConsent(body) {
 
   if (resendApiKey && !alreadyVerified && (Date.now() - lastConfirm >= REQUEST_COOLDOWN_MS)) {
     const optOutToken = buildOptOutToken(serviceKey, email, handle, playerId);
-    const deleteUrl = `${CANONICAL_PLAY_ORIGIN}/play/?action=parent-opt-out&handle=${encodeURIComponent(handle)}&email=${encodeURIComponent(email)}&pid=${encodeURIComponent(playerId)}&token=${encodeURIComponent(optOutToken)}`;
-    const privacyUrl = `${CANONICAL_PLAY_ORIGIN}/play/#compliance`;
+    const deleteUrl = `${playOrigin}/play/?action=parent-opt-out&handle=${encodeURIComponent(handle)}&email=${encodeURIComponent(email)}&pid=${encodeURIComponent(playerId)}&token=${encodeURIComponent(optOutToken)}`;
+    const privacyUrl = `${playOrigin}/play/#compliance`;
     const safeSubjectHandle = sanitizeHeaderText(handle) || 'Player';
 
     const subject = `Confirmed: Parental consent active for ${safeSubjectHandle} on Mapolis`;
@@ -555,11 +754,92 @@ async function handleCheckConsentStatus(body) {
   }
 }
 
+async function handleActivateApprovedProfile(body) {
+  const playerId = (body && body.playerId ? String(body.playerId) : '').trim();
+  const email = (body && body.email ? String(body.email) : '').trim().toLowerCase();
+  const accessToken = (body && body.accessToken ? String(body.accessToken) : '').trim();
+  const initialProfile = (body && body.initialProfile && typeof body.initialProfile === 'object') ? body.initialProfile : null;
+
+  if (!isValidPlayerId(playerId) || !isValidEmail(email) || !accessToken) {
+    return { status: 400, data: { ok: false, error: 'Missing required activation parameters' } };
+  }
+
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = cleanSupabaseUrl(process.env.SUPABASE_URL);
+  if (!serviceKey) {
+    return { status: 500, data: { ok: false, error: 'Server configuration error' } };
+  }
+
+  const verifiedAuthUid = await verifyCallerSupabaseUid(
+    accessToken,
+    supabaseUrl,
+    process.env.SUPABASE_ANON_KEY || serviceKey
+  );
+  if (!verifiedAuthUid) {
+    return { status: 401, data: { ok: false, error: 'Invalid session token' } };
+  }
+
+  try {
+    const qUrl = `${supabaseUrl}/rest/v1/profiles?player_id=eq.${encodeURIComponent(playerId)}&select=player_id,auth_uid,handle,parent_email,password_hash,avatar_face,avatar_svg,avatar_selections,badges,accessories,cr,stats`;
+    const qRes = await fetch(qUrl, {
+      headers: {
+        'apikey': serviceKey,
+        'Authorization': `Bearer ${serviceKey}`
+      }
+    });
+    if (!qRes.ok) {
+      return { status: 502, data: { ok: false, error: 'Profile lookup failed' } };
+    }
+    const rows = await qRes.json();
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return { status: 404, data: { ok: false, error: 'Profile not found' } };
+    }
+    const row = rows[0];
+    const dbEmail = (row.parent_email || '').trim().toLowerCase();
+    const isVerified = Boolean(dbEmail === email && row.stats && row.stats.parentConsentStatus === 'verified');
+    if (!isVerified) {
+      return { status: 403, data: { ok: false, error: 'Parental consent is not yet verified' } };
+    }
+    if (row.auth_uid && row.auth_uid !== verifiedAuthUid) {
+      return { status: 200, data: { ok: true, approved: true, activated: false, verifiedAt: row.stats.parentConsentVerifiedAt || null } };
+    }
+
+    const patchBody = buildActivationPatch(row, verifiedAuthUid, initialProfile, email, row.stats.parentConsentVerifiedAt || new Date().toISOString());
+    const patchRes = await fetch(`${supabaseUrl}/rest/v1/profiles?player_id=eq.${encodeURIComponent(playerId)}`, {
+      method: 'PATCH',
+      headers: {
+        'apikey': serviceKey,
+        'Authorization': `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify(patchBody)
+    });
+    if (!patchRes.ok) {
+      return { status: 502, data: { ok: false, error: 'Activation patch failed' } };
+    }
+    return {
+      status: 200,
+      data: {
+        ok: true,
+        approved: true,
+        activated: true,
+        verifiedAt: row.stats.parentConsentVerifiedAt || null
+      }
+    };
+  } catch (err) {
+    console.error('[parent-consent] Activation exception:', err);
+    return { status: 502, data: { ok: false, error: 'Activation failed' } };
+  }
+}
+
 async function handleParentConsent(body) {
   const action = body && body.action ? String(body.action).trim().toLowerCase() : 'request';
   if (action === 'request') return handleRequestParentConsent(body);
+  if (action === 'inspect') return handleInspectParentConsent(body);
   if (action === 'confirm') return handleConfirmParentConsent(body);
   if (action === 'status') return handleCheckConsentStatus(body);
+  if (action === 'activate') return handleActivateApprovedProfile(body);
   return { status: 400, data: { ok: false, error: 'Unsupported action' } };
 }
 
@@ -584,6 +864,9 @@ exports.handler = async (event) => {
   } catch (_) {
     body = {};
   }
+  if (body && typeof body === 'object' && !body._reqOrigin) {
+    body._reqOrigin = getHeaderOrigin(event.headers);
+  }
   const result = await handleParentConsent(body);
   return {
     statusCode: result.status,
@@ -597,8 +880,11 @@ exports.handler = async (event) => {
 
 exports.handleParentConsent = handleParentConsent;
 exports.handleRequestParentConsent = handleRequestParentConsent;
+exports.handleInspectParentConsent = handleInspectParentConsent;
 exports.handleConfirmParentConsent = handleConfirmParentConsent;
 exports.handleCheckConsentStatus = handleCheckConsentStatus;
+exports.handleActivateApprovedProfile = handleActivateApprovedProfile;
+exports.resolveSafePlayOrigin = resolveSafePlayOrigin;
 exports.buildConsentToken = buildConsentToken;
 exports.verifyConsentToken = verifyConsentToken;
 exports.CONSENT_TOKEN_TTL_SEC = CONSENT_TOKEN_TTL_SEC;

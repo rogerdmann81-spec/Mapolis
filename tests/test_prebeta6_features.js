@@ -343,6 +343,143 @@ test('Email Plus 72-hour HMAC consent token verifies valid tokens and rejects ta
   }
 });
 
+test('Parent consent safe origin allowlist, inspect, confirm with initialProfile, and activate handlers work end-to-end', async () => {
+  const consentFn = require('../netlify/functions/parent-consent.js');
+  const secret = 'test-signing-secret-32-chars-minimum';
+  const pid = '22222222-3333-4444-8555-666666666666';
+  const childAuthUid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+
+  // Safe origin allowlist checks
+  assert.equal(consentFn.resolveSafePlayOrigin('https://6b1324377c26fe194ec5dbed--mapolis-play.netlify.app'), 'https://6b1324377c26fe194ec5dbed--mapolis-play.netlify.app');
+  assert.equal(consentFn.resolveSafePlayOrigin('https://play.mapolis.app/play/'), 'https://play.mapolis.app');
+  assert.equal(consentFn.resolveSafePlayOrigin('http://localhost:3000'), 'http://localhost:3000');
+  assert.equal(consentFn.resolveSafePlayOrigin('https://evil.example.com'), 'https://play.mapolis.app');
+  assert.equal(consentFn.resolveSafePlayOrigin('javascript:alert(1)'), 'https://play.mapolis.app');
+
+  const prevSecret = process.env.CONSENT_SIGNING_SECRET;
+  const prevSvc = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevResend = process.env.RESEND_API_KEY;
+  const prevFetch = globalThis.fetch;
+
+  process.env.CONSENT_SIGNING_SECRET = secret;
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key';
+  delete process.env.RESEND_API_KEY;
+
+  let storedRow = null;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    const method = (opts.method || 'GET').toUpperCase();
+    if (u.endsWith('/auth/v1/user')) {
+      const auth = (opts.headers && opts.headers.Authorization) || '';
+      if (auth === 'Bearer valid-child-jwt-token-0123456789') {
+        return new Response(JSON.stringify({ id: childAuthUid }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: 'invalid jwt' }), { status: 401 });
+    }
+    if (u.includes('/rest/v1/profiles') && method === 'GET') {
+      return new Response(JSON.stringify(storedRow ? [storedRow] : []), { status: 200 });
+    }
+    if (u.includes('/rest/v1/profiles') && method === 'POST') {
+      storedRow = JSON.parse(opts.body);
+      return new Response('', { status: 201 });
+    }
+    if (u.includes('/rest/v1/profiles') && method === 'PATCH') {
+      const patch = JSON.parse(opts.body);
+      storedRow = Object.assign({}, storedRow || {}, patch);
+      return new Response(null, { status: 204 });
+    }
+    return new Response('{}', { status: 404 });
+  };
+
+  try {
+    const freshToken = consentFn.buildConsentToken(secret, {
+      playerId: pid,
+      handle: 'ConsentKid',
+      email: 'Parent@Example.com',
+      birthYear: 2016,
+      country: 'Canada'
+    });
+    const expiredToken = consentFn.buildConsentToken(secret, {
+      playerId: pid,
+      handle: 'ExpiredKid',
+      email: 'Parent@Example.com',
+      birthYear: 2016,
+      country: 'Canada'
+    }, Date.now() - (72 * 3600 + 60) * 1000);
+
+    // Inspect invalid/missing, expired, and valid pending tokens
+    const missingRes = await consentFn.handleInspectParentConsent({ token: '' });
+    assert.equal(missingRes.status, 200);
+    assert.equal(missingRes.data.valid, false);
+    assert.equal(missingRes.data.reason, 'invalid');
+
+    const expRes = await consentFn.handleInspectParentConsent({ token: expiredToken });
+    assert.equal(expRes.status, 200);
+    assert.equal(expRes.data.valid, false);
+    assert.equal(expRes.data.reason, 'expired');
+    assert.equal(expRes.data.handle, 'ExpiredKid');
+
+    const validRes = await consentFn.handleInspectParentConsent({ token: freshToken });
+    assert.equal(validRes.status, 200);
+    assert.equal(validRes.data.ok, true);
+    assert.equal(validRes.data.valid, true);
+    assert.equal(validRes.data.alreadyApproved, false);
+    assert.equal(validRes.data.handle, 'ConsentKid');
+    assert.ok(validRes.data.remainingHours >= 71 && validRes.data.remainingHours <= 72);
+
+    // Remote parent confirmation (no child accessToken yet -> leaves auth_uid null)
+    const confirmRemote = await consentFn.handleConfirmParentConsent({
+      token: freshToken,
+      confirmed: true,
+      origin: 'https://6b1324377c26fe194ec5dbed--mapolis-play.netlify.app'
+    });
+    assert.equal(confirmRemote.status, 200);
+    assert.equal(confirmRemote.data.approved, true);
+    assert.equal(storedRow.player_id, pid);
+    assert.equal(storedRow.auth_uid, undefined);
+    assert.equal(storedRow.stats.parentConsentStatus, 'verified');
+
+    // Re-inspecting shows alreadyApproved: true
+    const alreadyRes = await consentFn.handleInspectParentConsent({ token: freshToken });
+    assert.equal(alreadyRes.status, 200);
+    assert.equal(alreadyRes.data.valid, true);
+    assert.equal(alreadyRes.data.alreadyApproved, true);
+
+    // Child device later calls activate -> binds verified childAuthUid + initial profile fields
+    const activateRes = await consentFn.handleActivateApprovedProfile({
+      playerId: pid,
+      email: 'parent@example.com',
+      accessToken: 'valid-child-jwt-token-0123456789',
+      initialProfile: {
+        passwordHash: 'pbkdf2$100000$' + 'a'.repeat(64),
+        avatarFace: '🦊',
+        badges: ['first_game'],
+        accessories: ['crown'],
+        cr: 42,
+        stats: { soloGames: 2 }
+      }
+    });
+    assert.equal(activateRes.status, 200);
+    assert.equal(activateRes.data.approved, true);
+    assert.equal(activateRes.data.activated, true);
+    assert.equal(storedRow.auth_uid, childAuthUid);
+    assert.equal(storedRow.avatar_face, '🦊');
+    assert.equal(storedRow.cr, 42);
+    assert.equal(storedRow.stats.parentConsentStatus, 'verified');
+    assert.equal(storedRow.stats.soloGames, 2);
+
+    // Confirming an expired token returns 403 reason: 'expired'
+    const expConfirm = await consentFn.handleConfirmParentConsent({ token: expiredToken, confirmed: true });
+    assert.equal(expConfirm.status, 403);
+    assert.equal(expConfirm.data.reason, 'expired');
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevSecret === undefined) delete process.env.CONSENT_SIGNING_SECRET; else process.env.CONSENT_SIGNING_SECRET = prevSecret;
+    if (prevSvc === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSvc;
+    if (prevResend !== undefined) process.env.RESEND_API_KEY = prevResend;
+  }
+});
+
 test('s-compliance, RETENTION_POLICY, and parent email notices include explicit written data retention timeframes and accurate gating copy', () => {
   const compliance = require('../assets/compliance-helpers.js');
   const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
@@ -421,7 +558,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v29'/, 'sw.js must be bumped to mapolis-cache-v29');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v30'/, 'sw.js must be bumped to mapolis-cache-v30');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));

@@ -1430,11 +1430,12 @@ function updateOnlineStatus() {}
 
 function initApp() {
 
+  loadProfiles();
+
   // Step 5.2 — establish anonymous Supabase session on every launch.
   // Captures auth_uid and stamps it onto any local profiles missing it.
   if (typeof signInAnonymous === 'function') {
     signInAnonymous().then(async function(authUid) {
-      loadProfiles();
       let changed = false;
       if (typeof syncStore !== 'undefined' && syncStore.fetchProfiles) {
         const ids = allProfiles.map(p => p.id).filter(Boolean);
@@ -1461,6 +1462,14 @@ function initApp() {
         if (!p.auth_uid) { p.auth_uid = authUid; changed = true; }
       });
       if (changed && !(activeProfile && activeProfile.isQuickRound)) saveProfiles();
+      if (navigator.onLine && window.MapolisCompliance && typeof checkParentConsentStatusForProfile === 'function') {
+        const pendingProfiles = allProfiles.filter(function(p) {
+          return p && window.MapolisCompliance.getCloudSyncStatus(p) === 'pending_consent';
+        });
+        for (const pp of pendingProfiles) {
+          await checkParentConsentStatusForProfile(pp, false);
+        }
+      }
     }).catch(function(err) {
       console.warn('[initApp] signInAnonymous failed, continuing offline:', err);
       loadProfiles();
@@ -2925,14 +2934,66 @@ function _decodeConsentTokenPreview(token) {
   return null;
 }
 
-function openParentConsentModal(token) {
-  if (!token) return;
-  if (document.getElementById('parent-consent-overlay') || window._activeParentConsentToken === token) return;
-  window._activeParentConsentToken = token;
+function _buildConsentInitialProfilePayload(prof) {
+  if (!prof || typeof prof !== 'object') return null;
+  var avatarObj = (prof.avatar && typeof prof.avatar === 'object') ? prof.avatar : null;
+  var crVal = (prof.stats && typeof prof.stats.cr === 'number') ? prof.stats.cr : (typeof prof.cr === 'number' ? prof.cr : 0);
+  return {
+    passwordHash: prof.passwordHash || null,
+    avatarFace: (avatarObj && avatarObj.face) ? avatarObj.face : (typeof prof.avatar === 'string' ? prof.avatar : null),
+    avatarSvg: (avatarObj && avatarObj.svg) ? avatarObj.svg : null,
+    avatarSelections: (avatarObj && avatarObj.selections) ? avatarObj.selections : null,
+    badges: Array.isArray(prof.badges) ? prof.badges : [],
+    accessories: Array.isArray(prof.accessories) ? prof.accessories : [],
+    cr: crVal,
+    stats: (prof.stats && typeof prof.stats === 'object') ? prof.stats : {}
+  };
+}
 
-  var preview = _decodeConsentTokenPreview(token) || {};
+async function activateApprovedProfileInCloud(profile) {
+  if (!profile || !profile.id) return false;
+  var email = (profile.parentEmail || profile.parent_email || '').trim().toLowerCase();
+  if (!email) return false;
+  var accessToken = null;
+  try {
+    if (typeof ensureAuthSession === 'function') await ensureAuthSession();
+    var sess = (typeof _getSession === 'function') ? _getSession() : null;
+    accessToken = (sess && sess.access_token) ? sess.access_token : null;
+    if (sess && sess.user && sess.user.id && !profile.auth_uid) {
+      profile.auth_uid = sess.user.id;
+    }
+  } catch (_) {}
+  if (accessToken) {
+    try {
+      await fetch('/api/parent-consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'activate',
+          playerId: profile.id,
+          email: email,
+          accessToken: accessToken,
+          initialProfile: _buildConsentInitialProfilePayload(profile)
+        })
+      });
+    } catch (_) {}
+  }
+  if (typeof syncStore !== 'undefined' && syncStore.syncProfile) {
+    syncStore.syncProfile(profile);
+  }
+  return true;
+}
+
+function openParentConsentModal(token) {
+  var rawToken = String(token || '').trim();
+  if (document.getElementById('parent-consent-overlay')) return;
+  window._activeParentConsentToken = rawToken || '__missing__';
+
+  var preview = _decodeConsentTokenPreview(rawToken) || {};
   var handle = preview.h || 'Player';
   var email = preview.e || '';
+  var inspectedPlayerId = preview.pid || '';
+  var unlockedMatchedProfile = null;
 
   var overlay = document.createElement('div');
   overlay.id = 'parent-consent-overlay';
@@ -2950,15 +3011,22 @@ function openParentConsentModal(token) {
       <button id="pc-close" aria-label="Close" style="background:none;color:var(--dim);font-size:22px;padding:2px 8px;border:none;cursor:pointer;">×</button>
     </div>
 
-    <div id="pc-initial-view">
+    <div id="pc-loading-view" style="text-align:center;padding:22px 8px;">
+      <div style="font-size:34px;margin-bottom:10px;">⏳</div>
+      <div style="font-size:15px;font-weight:700;color:#fff;margin-bottom:6px;">Verifying approval link...</div>
+      <div style="font-size:12.5px;color:#94a3b8;line-height:1.5;">Checking cryptographic signature, 72-hour expiration window, and approval status.</div>
+    </div>
+
+    <div id="pc-initial-view" style="display:none;">
       <p style="font-size:13px;color:#cbd5e1;line-height:1.5;margin-top:0;">
         Review and approve optional <strong>Cloud Sync, account recovery, Friends, and Head-to-Head</strong> for this child profile. No data is stored on our servers until you approve.
       </p>
 
       <div style="background:#1e293b;border-left:4px solid #3b82f6;border-radius:8px;padding:12px 14px;margin:12px 0;">
         <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.05em;">Requested Profile</div>
-        <div style="font-size:18px;font-weight:800;color:#fff;margin-top:2px;">${escHtml(handle)}</div>
-        ${email ? `<div style="font-size:12px;color:#94a3b8;margin-top:4px;">Parent Email: <span style="color:#cbd5e1;">${escHtml(email)}</span></div>` : ''}
+        <div id="pc-handle-display" style="font-size:18px;font-weight:800;color:#fff;margin-top:2px;">${escHtml(handle)}</div>
+        <div id="pc-email-row" style="font-size:12px;color:#94a3b8;margin-top:4px;${email ? '' : 'display:none;'}">Parent Email: <span id="pc-email-display" style="color:#cbd5e1;">${escHtml(email)}</span></div>
+        <div id="pc-expiry-note" style="font-size:11.5px;color:#93c5fd;margin-top:5px;">Valid for 72 hours from request.</div>
       </div>
 
       <div style="background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.28);border-radius:10px;padding:11px 13px;margin:12px 0;font-size:11.5px;color:#cbd5e1;line-height:1.5;">
@@ -2972,7 +3040,7 @@ function openParentConsentModal(token) {
 
       <label style="display:flex;align-items:flex-start;gap:10px;margin:14px 0;font-size:12.5px;color:#e2e8f0;line-height:1.45;cursor:pointer;">
         <input type="checkbox" id="pc-confirm-check" style="margin-top:3px;width:16px;height:16px;accent-color:#3b82f6;flex-shrink:0;">
-        <span>I confirm I am the parent or legal guardian and consent to enabling Cloud Sync for <strong>${escHtml(handle)}</strong> under Mapolis's Privacy &amp; Safety Policy.</span>
+        <span id="pc-checkbox-label">I confirm I am the parent or legal guardian and consent to enabling Cloud Sync for <strong>${escHtml(handle)}</strong> under Mapolis's Privacy &amp; Safety Policy.</span>
       </label>
 
       <div id="pc-error-msg" style="display:none;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.35);color:#fca5a5;border-radius:8px;padding:9px 12px;font-size:12px;margin-bottom:12px;"></div>
@@ -3003,10 +3071,51 @@ function openParentConsentModal(token) {
   function cleanupUrl() {
     try {
       if (window.history && window.history.replaceState) {
-        var cleanUrl = window.location.pathname + (window.location.hash || '');
+        var cleanHash = (window.location.hash && window.location.hash.startsWith('#parent-consent')) ? '' : (window.location.hash || '');
+        var cleanUrl = window.location.pathname + cleanHash;
         window.history.replaceState(null, '', cleanUrl);
       }
     } catch (_) {}
+  }
+
+  function showResult(icon, title, msg, shouldCleanUrl) {
+    var lv = document.getElementById('pc-loading-view');
+    var iv = document.getElementById('pc-initial-view');
+    var rv = document.getElementById('pc-result-view');
+    if (lv) lv.style.display = 'none';
+    if (iv) iv.style.display = 'none';
+    if (rv) rv.style.display = 'block';
+    document.getElementById('pc-result-icon').textContent = icon;
+    document.getElementById('pc-result-title').textContent = title;
+    document.getElementById('pc-result-msg').textContent = msg;
+    if (shouldCleanUrl) cleanupUrl();
+  }
+
+  async function applyLocalUnlock(playerId, verifiedEmail, verifiedAt) {
+    if ((!allProfiles || allProfiles.length === 0) && typeof loadProfiles === 'function') loadProfiles();
+    var matched = (allProfiles || []).find(function(p) { return p && p.id === playerId; });
+    if (!matched) return null;
+    matched.localOnly = false;
+    matched.parentEmail = verifiedEmail || matched.parentEmail;
+    matched.parentConsentStatus = 'verified';
+    matched.parentConsentVerifiedAt = verifiedAt || new Date().toISOString();
+    if (!matched.stats) matched.stats = {};
+    matched.stats.parentConsentStatus = 'verified';
+    matched.stats.parentConsentVerifiedAt = matched.parentConsentVerifiedAt;
+    matched.updatedAt = new Date().toISOString();
+    if (activeProfile && activeProfile.id === matched.id) {
+      activeProfile = matched;
+      window.activeProfile = matched;
+    }
+    saveProfiles();
+    await activateApprovedProfileInCloud(matched);
+    if (typeof updateAvatarBars === 'function') updateAvatarBars();
+    if (typeof updateSolidarityScreenForAge === 'function') updateSolidarityScreenForAge();
+    if (typeof renderProfileGrid === 'function' && currentScreen === 's-profiles') renderProfileGrid();
+    if (typeof renderProfile === 'function' && currentScreen === 's-profile') renderProfile();
+    if (typeof renderGlobePage === 'function' && currentScreen === 's-setup') renderGlobePage();
+    unlockedMatchedProfile = matched;
+    return matched;
   }
 
   function close() {
@@ -3018,18 +3127,125 @@ function openParentConsentModal(token) {
   document.getElementById('pc-close').addEventListener('click', close);
   document.getElementById('pc-done-btn').addEventListener('click', function() {
     close();
-    if (typeof renderProfile === 'function' && currentScreen === 's-profile') renderProfile();
-    if (typeof renderGlobePage === 'function' && currentScreen === 's-setup') renderGlobePage();
+    if (unlockedMatchedProfile && activeProfile && activeProfile.id === unlockedMatchedProfile.id) {
+      if (currentScreen === 's-title' && typeof go === 'function') go('s-setup');
+      else {
+        if (typeof renderProfile === 'function' && currentScreen === 's-profile') renderProfile();
+        if (typeof renderGlobePage === 'function' && currentScreen === 's-setup') renderGlobePage();
+      }
+    } else if (unlockedMatchedProfile && typeof go === 'function') {
+      go('s-profiles');
+      if (typeof renderProfileGrid === 'function') renderProfileGrid();
+    } else {
+      if (typeof renderProfile === 'function' && currentScreen === 's-profile') renderProfile();
+      if (typeof renderGlobePage === 'function' && currentScreen === 's-setup') renderGlobePage();
+    }
   });
 
   document.getElementById('pc-decline-btn').addEventListener('click', function() {
-    document.getElementById('pc-initial-view').style.display = 'none';
-    document.getElementById('pc-result-icon').textContent = '📱';
-    document.getElementById('pc-result-title').textContent = 'Kept Local-Only';
-    document.getElementById('pc-result-msg').textContent = 'No cloud account was created and zero personal data was stored on our servers. The profile can continue playing locally on the child\'s device.';
-    document.getElementById('pc-result-view').style.display = 'block';
-    cleanupUrl();
+    showResult(
+      '📱',
+      'Kept Local-Only',
+      'No cloud account was created and zero personal data was stored on our servers. The profile can continue playing locally on the child\'s device.',
+      true
+    );
   });
+
+  (async function inspectTokenUpfront() {
+    if (!rawToken) {
+      showResult(
+        '⚠️',
+        'Invalid Approval Link',
+        'This parental approval link is missing its verification token. Please use the exact link from your email or request a fresh link from your child\'s Profile.',
+        true
+      );
+      return;
+    }
+    try {
+      var inspectRes = await fetch('/api/parent-consent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'inspect', token: rawToken })
+      });
+      var inspectData = await inspectRes.json().catch(function() { return null; });
+      if (!inspectRes.ok || !inspectData) {
+        throw new Error('Could not verify approval link with server');
+      }
+
+      if (!inspectData.valid) {
+        if (inspectData.reason === 'expired') {
+          var expiredName = inspectData.handle || handle;
+          showResult(
+            '⏰',
+            '72-Hour Approval Link Expired',
+            'The parental approval link for "' + expiredName + '" has expired after 72 hours. Zero cloud data was stored — your child can play locally or send a fresh approval request from their Profile.',
+            true
+          );
+          return;
+        }
+        showResult(
+          '⚠️',
+          'Invalid Approval Link',
+          inspectData.error || 'This parental approval link is invalid, incomplete, or expired. Please request a fresh link from the child\'s Profile.',
+          true
+        );
+        return;
+      }
+
+      handle = inspectData.handle || handle;
+      email = inspectData.email || email;
+      inspectedPlayerId = inspectData.playerId || inspectedPlayerId;
+
+      if (inspectData.alreadyApproved) {
+        await applyLocalUnlock(inspectedPlayerId, email, inspectData.verifiedAt);
+        showResult(
+          '✅',
+          'Parental Consent Already Active',
+          'Parental consent is already approved and active for "' + handle + '". Cloud Sync is ready, and a confirmation email with a one-click Revoke & Delete link was sent to ' + (email || 'your email') + '.',
+          true
+        );
+        return;
+      }
+
+      var hEl = document.getElementById('pc-handle-display');
+      var eRow = document.getElementById('pc-email-row');
+      var eEl = document.getElementById('pc-email-display');
+      var expEl = document.getElementById('pc-expiry-note');
+      var chkLbl = document.getElementById('pc-checkbox-label');
+      if (hEl) hEl.textContent = handle;
+      if (eEl && email) {
+        eEl.textContent = email;
+        if (eRow) eRow.style.display = '';
+      }
+      if (chkLbl) {
+        chkLbl.innerHTML = 'I confirm I am the parent or legal guardian and consent to enabling Cloud Sync for <strong>' + escHtml(handle) + '</strong> under Mapolis\'s Privacy &amp; Safety Policy.';
+      }
+      if (expEl && inspectData.expiresAt) {
+        var expDateStr = new Date(inspectData.expiresAt).toLocaleString();
+        var remTxt = Number.isFinite(inspectData.remainingHours) ? (' (~' + inspectData.remainingHours + 'h remaining)') : '';
+        expEl.textContent = 'Expires ' + expDateStr + remTxt;
+      }
+
+      document.getElementById('pc-loading-view').style.display = 'none';
+      document.getElementById('pc-initial-view').style.display = 'block';
+    } catch (err) {
+      if (preview && preview.exp && Number(preview.exp) * 1000 <= Date.now()) {
+        showResult(
+          '⏰',
+          '72-Hour Approval Link Expired',
+          'The parental approval link for "' + handle + '" has expired after 72 hours. Zero cloud data was stored — your child can request a fresh link from their Profile.',
+          true
+        );
+        return;
+      }
+      showResult(
+        '📡',
+        'Connection Needed',
+        'Please make sure you are connected to the internet and re-open the parental approval link from your email so we can verify its signature and expiration.',
+        false
+      );
+    }
+  })();
 
   document.getElementById('pc-approve-btn').addEventListener('click', async function() {
     var checkEl = document.getElementById('pc-confirm-check');
@@ -3049,38 +3265,57 @@ function openParentConsentModal(token) {
     btn.textContent = 'Verifying...';
 
     try {
+      var localMatched = (allProfiles || []).find(function(p) {
+        return p && inspectedPlayerId && p.id === inspectedPlayerId;
+      });
+      var accessToken = null;
+      var initialProfile = null;
+      if (localMatched) {
+        try {
+          if (typeof ensureAuthSession === 'function') await ensureAuthSession();
+          var sess = (typeof _getSession === 'function') ? _getSession() : null;
+          accessToken = (sess && sess.access_token) ? sess.access_token : null;
+          if (sess && sess.user && sess.user.id && !localMatched.auth_uid) {
+            localMatched.auth_uid = sess.user.id;
+          }
+        } catch (_) {}
+        initialProfile = _buildConsentInitialProfilePayload(localMatched);
+      }
+
       var res = await fetch('/api/parent-consent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'confirm', token: token, confirmed: true })
+        body: JSON.stringify({
+          action: 'confirm',
+          token: rawToken,
+          confirmed: true,
+          origin: window.location.origin,
+          accessToken: accessToken,
+          initialProfile: initialProfile
+        })
       });
       var data = await res.json().catch(function() { return {}; });
       if (!res.ok || !data || !data.ok || !data.approved) {
+        if (data && data.reason === 'expired') {
+          showResult(
+            '⏰',
+            '72-Hour Approval Link Expired',
+            data.error || ('The parental approval link for "' + handle + '" has expired. Zero cloud data was stored — your child can request a fresh link from their Profile.'),
+            true
+          );
+          return;
+        }
         throw new Error((data && data.error) || ('Server returned HTTP ' + res.status));
       }
 
-      // If this browser holds the child's local profile, unlock Cloud Sync immediately
-      var matched = allProfiles.find(function(p) { return p && p.id === data.playerId; });
-      if (matched) {
-        matched.localOnly = false;
-        matched.parentEmail = data.email || matched.parentEmail;
-        matched.parentConsentStatus = 'verified';
-        matched.parentConsentVerifiedAt = data.verifiedAt || new Date().toISOString();
-        if (!matched.stats) matched.stats = {};
-        matched.stats.parentConsentStatus = 'verified';
-        matched.stats.parentConsentVerifiedAt = matched.parentConsentVerifiedAt;
-        matched.updatedAt = new Date().toISOString();
-        if (activeProfile && activeProfile.id === matched.id) activeProfile = matched;
-        saveProfiles();
-        if (typeof syncStore !== 'undefined') syncStore.syncProfile(matched);
-      }
+      await applyLocalUnlock(data.playerId, data.email, data.verifiedAt);
 
-      document.getElementById('pc-initial-view').style.display = 'none';
-      document.getElementById('pc-result-icon').textContent = '✅';
-      document.getElementById('pc-result-title').textContent = 'Parental Consent Approved!';
-      document.getElementById('pc-result-msg').textContent = 'Cloud Sync is now active for "' + (data.handle || handle) + '". A follow-up confirmation email with a one-click Revoke & Delete link has been sent to ' + (data.email || email || 'your email') + '.';
-      document.getElementById('pc-result-view').style.display = 'block';
-      cleanupUrl();
+      showResult(
+        '✅',
+        'Parental Consent Approved!',
+        'Cloud Sync is now active for "' + (data.handle || handle) + '". A follow-up confirmation email with a one-click Revoke & Delete link has been sent to ' + (data.email || email || 'your email') + '.',
+        true
+      );
     } catch (err) {
       if (errEl) {
         errEl.textContent = (err && err.message) || 'Could not verify parental approval link. It may have expired.';
@@ -3098,10 +3333,19 @@ function checkParentConsentAction() {
     var sp = new URLSearchParams(window.location.search);
     if (sp.get('action') === 'parent-consent') {
       var token = sp.get('token') || '';
-      if (token) {
-        openParentConsentModal(token);
-        return true;
+      openParentConsentModal(token);
+      return true;
+    }
+    var rawHash = window.location.hash || '';
+    if (rawHash.toLowerCase().startsWith('#parent-consent')) {
+      var qIdx = rawHash.indexOf('?');
+      var hashToken = '';
+      if (qIdx >= 0) {
+        var hp = new URLSearchParams(rawHash.slice(qIdx + 1));
+        hashToken = hp.get('token') || '';
       }
+      openParentConsentModal(hashToken);
+      return true;
     }
   } catch (e) {
     console.warn('[parent-consent] Check action exception:', e);
@@ -3133,10 +3377,16 @@ async function checkParentConsentStatusForProfile(profile, showFeedback) {
       profile.updatedAt = new Date().toISOString();
       var idx = allProfiles.findIndex(function(p) { return p.id === profile.id; });
       if (idx >= 0) allProfiles[idx] = profile;
-      if (activeProfile && activeProfile.id === profile.id) activeProfile = profile;
+      if (activeProfile && activeProfile.id === profile.id) {
+        activeProfile = profile;
+        window.activeProfile = profile;
+      }
       saveProfiles();
-      if (typeof syncStore !== 'undefined') syncStore.syncProfile(profile);
+      await activateApprovedProfileInCloud(profile);
+      if (typeof updateAvatarBars === 'function') updateAvatarBars();
+      if (typeof updateSolidarityScreenForAge === 'function') updateSolidarityScreenForAge();
       if (showFeedback) showToast('Parent approval confirmed! Cloud Sync is now active 🛡️', 3500);
+      if (currentScreen === 's-profiles' && typeof renderProfileGrid === 'function') renderProfileGrid();
       if (currentScreen === 's-profile' && typeof renderProfile === 'function') renderProfile();
       if (currentScreen === 's-setup' && typeof renderGlobePage === 'function') renderGlobePage();
       if (currentScreen === 's-friends' && typeof renderFriendsScreen === 'function') renderFriendsScreen(true);
@@ -3639,7 +3889,8 @@ async function finalizeProfile(goToAvatar) {
           handle: newProfile.handle,
           playerId: newProfile.id,
           birthYear: newProfile.birthYear,
-          country: newProfile.country
+          country: newProfile.country,
+          origin: window.location.origin
         })
       }).catch(function(e) { console.warn('[finalizeProfile] Parent consent request failed:', e); });
       showToast('Playing locally! 72-hour parent approval link sent 🛡️', 4000);
@@ -12098,7 +12349,8 @@ function openRecoveryEmailModal(targetProfile) {
           handle: prof.handle,
           playerId: prof.id,
           birthYear: prof.birthYear,
-          country: prof.country || ''
+          country: prof.country || '',
+          origin: window.location.origin
         })
       }).catch(function(e) { console.warn('[parent-consent] Request failed:', e); });
 
@@ -12135,7 +12387,8 @@ function openRecoveryEmailModal(targetProfile) {
           handle: prof.handle,
           playerId: prof.id,
           isUnder18: isUnder18,
-          birthYear: prof.birthYear
+          birthYear: prof.birthYear,
+          origin: window.location.origin
         })
       }).catch(function(e) { console.warn('[send-welcome-notice] Request failed:', e); });
 
