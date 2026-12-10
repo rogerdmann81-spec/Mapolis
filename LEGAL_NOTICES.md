@@ -1,9 +1,9 @@
 # MAPOLIS INTELLECTUAL PROPERTY, OPEN-SOURCE LICENSES & LEGAL COMPLIANCE REGISTER
 
 Version: 1.0.0
-Date: November 2026
+Date: December 2026
 Entity: Gnapoley LLC
-Repository: Mapolis (Branch: pre-beta6)
+Repository: Mapolis (Branch: main)
 Status: Verified & Audited
 
 ---

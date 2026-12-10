@@ -351,6 +351,7 @@ test('Parent consent safe origin allowlist, inspect, confirm with initialProfile
 
   // Safe origin allowlist checks
   assert.equal(consentFn.resolveSafePlayOrigin('https://6b1324377c26fe194ec5dbed--mapolis-play.netlify.app'), 'https://6b1324377c26fe194ec5dbed--mapolis-play.netlify.app');
+  assert.equal(consentFn.resolveSafePlayOrigin('https://mapolis-play.netlify.app'), 'https://play.mapolis.app');
   assert.equal(consentFn.resolveSafePlayOrigin('https://play.mapolis.app/play/'), 'https://play.mapolis.app');
   assert.equal(consentFn.resolveSafePlayOrigin('http://localhost:3000'), 'http://localhost:3000');
   assert.equal(consentFn.resolveSafePlayOrigin('https://evil.example.com'), 'https://play.mapolis.app');

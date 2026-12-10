@@ -1,11 +1,11 @@
-# Mapolis (pre-beta6)
+# Mapolis
 
 An interactive, COPPA/FERPA-compliant geography quiz game for students and educators.
 
 ## Branch & Deployment Status
-- **Active Branch**: `pre-beta6`
-- **Consumer Game**: `play/index.html` + shared root assets (published to `play.mapolis.app`)
-- **Admin/Educator Portal**: `play/admin/` (published to `mapolis-admin.netlify.app`)
+- **Production Branch**: `main`
+- **Consumer Game**: `play/index.html` + shared root assets (published to `https://play.mapolis.app/play/`)
+- **Admin/Educator Portal**: `play/admin/` (served at `https://play.mapolis.app/admin`)
 
 ## Operational Artifacts & Guides
 Key architectural and operational references are archived in the **Google AI Studio Artifacts** tab:

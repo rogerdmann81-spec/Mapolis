@@ -30,9 +30,11 @@ function resolveSafePlayOrigin(rawOrigin) {
       if (
         host === 'play.mapolis.app' ||
         host === 'mapolis.app' ||
-        host === 'mapolis-play.netlify.app' ||
-        /^[a-z0-9-]+--mapolis-play\.netlify\.app$/.test(host)
+        host === 'mapolis-play.netlify.app'
       ) {
+        return CANONICAL_PLAY_ORIGIN;
+      }
+      if (/^[a-z0-9-]+--mapolis-play\.netlify\.app$/.test(host)) {
         return parsed.origin;
       }
     } else if (
