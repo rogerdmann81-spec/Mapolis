@@ -7,6 +7,54 @@
   publish = "."
 
 [[redirects]]
+  from = "https://mapolis.app/"
+  to = "https://play.mapolis.app/play/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://mapolis.app/"
+  to = "https://play.mapolis.app/play/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://mapolis.app/*"
+  to = "https://play.mapolis.app/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://mapolis.app/*"
+  to = "https://play.mapolis.app/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://www.mapolis.app/"
+  to = "https://play.mapolis.app/play/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://www.mapolis.app/"
+  to = "https://play.mapolis.app/play/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "https://www.mapolis.app/*"
+  to = "https://play.mapolis.app/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "http://www.mapolis.app/*"
+  to = "https://play.mapolis.app/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
   from = "/api/parent-consent"
   to = "/.netlify/functions/parent-consent"
   status = 200

@@ -1,3 +1,11 @@
+https://mapolis.app/          https://play.mapolis.app/play/    301!
+http://mapolis.app/           https://play.mapolis.app/play/    301!
+https://mapolis.app/*         https://play.mapolis.app/:splat   301!
+http://mapolis.app/*          https://play.mapolis.app/:splat   301!
+https://www.mapolis.app/      https://play.mapolis.app/play/    301!
+http://www.mapolis.app/       https://play.mapolis.app/play/    301!
+https://www.mapolis.app/*     https://play.mapolis.app/:splat   301!
+http://www.mapolis.app/*      https://play.mapolis.app/:splat   301!
 /api/parent-consent  /.netlify/functions/parent-consent  200
 /api/parent-opt-out  /.netlify/functions/parent-opt-out  200
 /api/send-welcome-notice  /.netlify/functions/send-welcome-notice  200
