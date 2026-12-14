@@ -559,7 +559,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v31'/, 'sw.js must be bumped to mapolis-cache-v31');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v32'/, 'sw.js must be bumped to mapolis-cache-v32');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1603,10 +1603,10 @@ test('betav1: avatar Star locks (11 styles + packs) and solo flawless full-deck 
     stats: { gradeAdjust: adjust }
   });
 
-  // Case A: Tier 5 player clears Tier 5 full deck flawlessly -> promoted to Tier 6
+  // Case A: Tier 5 player clears Tier 5 Globe full deck flawlessly -> promoted to Tier 6
   const pA = makeProfile(5, 0);
   const rA = ctx.applySoloTierProgression(pA, {
-    mode: 'all', endReason: 'deck_complete', tierCeiling: 5,
+    mode: 'all', continent: 'globe', endReason: 'deck_complete', tierCeiling: 5,
     totalCards: 12, correct: 12, wrong: 0, mistakes: {}
   });
   assert.equal(rA.tierPromoted, true);
@@ -1614,74 +1614,93 @@ test('betav1: avatar Star locks (11 styles + packs) and solo flawless full-deck 
   assert.equal(rA.newTier, 6);
   assert.equal(ctx.estimateGrade(pA), 6);
 
-  // Case B: Tier 5 player clears Tier 7 (Hard) full deck flawlessly -> promoted to Tier 8
+  // Case B: Tier 5 player clears Tier 7 (Hard) Globe full deck flawlessly -> promoted to Tier 8
   const pB = makeProfile(5, 0);
   const rB = ctx.applySoloTierProgression(pB, {
-    mode: 'timed', endReason: 'deck_complete', tierCeiling: 7,
+    mode: 'timed', continent: 'globe', endReason: 'deck_complete', tierCeiling: 7,
     totalCards: 18, correct: 18, wrong: 0, mistakes: {}
   });
   assert.equal(rB.tierPromoted, true);
   assert.equal(rB.newTier, 8);
   assert.equal(ctx.estimateGrade(pB), 8);
 
-  // Case C: Tier 8 player clears Tier 5 (lower tier) full deck flawlessly -> profile NOT changed
+  // Case C: Tier 8 player clears Tier 5 (lower tier) Globe full deck flawlessly -> profile NOT changed
   const pC = makeProfile(8, 0);
   const rC = ctx.applySoloTierProgression(pC, {
-    mode: 'all', endReason: 'deck_complete', tierCeiling: 5,
+    mode: 'all', continent: 'globe', endReason: 'deck_complete', tierCeiling: 5,
     totalCards: 15, correct: 15, wrong: 0, mistakes: {}
   });
   assert.equal(rC.tierPromoted, false);
   assert.equal(pC.stats.gradeAdjust, 0, 'Must not modify gradeAdjust when player is already above played tier');
   assert.equal(ctx.estimateGrade(pC), 8);
 
-  // Case D: Tier 8 player clears Easy (Tier 7) full deck flawlessly -> already above Tier 7, profile NOT changed
+  // Case D: Tier 8 player clears Easy (Tier 7) Globe full deck flawlessly -> already above Tier 7, profile NOT changed
   const pD = makeProfile(8, 0);
   const rD = ctx.applySoloTierProgression(pD, {
-    mode: 'all', endReason: 'deck_complete', tierCeiling: 7,
+    mode: 'all', continent: 'globe', endReason: 'deck_complete', tierCeiling: 7,
     totalCards: 20, correct: 20, wrong: 0, mistakes: {}
   });
   assert.equal(rD.tierPromoted, false);
   assert.equal(pD.stats.gradeAdjust, 0, 'Easy deck (Tier 7) must not promote a Tier 8 player');
   assert.equal(ctx.estimateGrade(pD), 8);
 
-  // Case E: Tier 5 player clears Tier 5 full deck with 1 mistake -> no instant tier jump
+  // Case E: Tier 5 player clears Tier 5 Globe full deck with 1 mistake -> no instant tier jump
   const pE = makeProfile(5, 0);
   const rE = ctx.applySoloTierProgression(pE, {
-    mode: 'all', endReason: 'deck_complete', tierCeiling: 5,
+    mode: 'all', continent: 'globe', endReason: 'deck_complete', tierCeiling: 5,
     totalCards: 12, correct: 11, wrong: 1, mistakes: { country_fr: 1 }
   });
   assert.equal(rE.tierPromoted, false);
   assert.equal(Math.floor(ctx.estimateGrade(pE)), 5);
 
-  // Case F: Tier 5 player gets 100% on partial timed round (time_up) -> no instant tier jump
+  // Case F: Tier 5 player gets 100% on partial timed Globe round (time_up) -> no instant tier jump
   const pF = makeProfile(5, 0);
   const rF = ctx.applySoloTierProgression(pF, {
-    mode: 'timed', endReason: 'time_up', tierCeiling: 5,
+    mode: 'timed', continent: 'globe', endReason: 'time_up', tierCeiling: 5,
     totalCards: 20, correct: 8, wrong: 0, mistakes: {}
   });
   assert.equal(rF.tierPromoted, false);
   assert.equal(ctx.estimateGrade(pF), 5);
 
-  // Case G: Tier 13 player (Luminary) clears Tier 13 flawlessly -> stays capped at 13
+  // Case G: Tier 13 player (Luminary) clears Tier 13 Globe flawlessly -> stays capped at 13
   const pG = makeProfile(8, 5);
   assert.equal(ctx.estimateGrade(pG), 13);
   const rG = ctx.applySoloTierProgression(pG, {
-    mode: 'all', endReason: 'deck_complete', tierCeiling: 13,
+    mode: 'all', continent: 'globe', endReason: 'deck_complete', tierCeiling: 13,
     totalCards: 10, correct: 10, wrong: 0, mistakes: {}
   });
   assert.equal(rG.tierPromoted, false);
   assert.equal(ctx.estimateGrade(pG), 13);
 
-  // Case H: Tier 8 player clears Tier 8 flawlessly -> advances into earned upper tiers (Tier 9 Geographer)
+  // Case H: Tier 8 player clears Tier 8 Globe flawlessly -> advances into earned upper tiers (Tier 9 Geographer)
   const pH = makeProfile(8, 0);
   const rH = ctx.applySoloTierProgression(pH, {
-    mode: 'all', endReason: 'deck_complete', tierCeiling: 8,
+    mode: 'all', continent: 'globe', endReason: 'deck_complete', tierCeiling: 8,
     totalCards: 14, correct: 14, wrong: 0, mistakes: {}
   });
   assert.equal(rH.tierPromoted, true);
   assert.equal(rH.newTier, 9);
   assert.equal(rH.newTitle, 'Geographer');
   assert.equal(ctx.estimateGrade(pH), 9);
+
+  // Case I: Tier 5 player clears a SINGLE CONTINENT flawlessly -> uses gradual +0.3 increment, NOT instant tier jump
+  const pI = makeProfile(5, 0);
+  const rI = ctx.applySoloTierProgression(pI, {
+    mode: 'all', continent: 'europe', endReason: 'deck_complete', tierCeiling: 5,
+    totalCards: 12, correct: 12, wrong: 0, mistakes: {}
+  });
+  assert.equal(rI.tierPromoted, false, 'Single continent flawless clear must not trigger instant tier jump');
+  assert.ok(Math.abs(pI.stats.gradeAdjust - 0.3) < 1e-9, 'Single continent flawless clear (10+ cards) must still add +0.3 increment');
+  assert.equal(Math.floor(ctx.estimateGrade(pI)), 5);
+
+  // Case J: Tier 8 player clears a SINGLE CONTINENT at a lower tier (Tier 5) flawlessly -> profile unchanged
+  const pJ = makeProfile(8, 0);
+  const rJ = ctx.applySoloTierProgression(pJ, {
+    mode: 'all', continent: 'oceania', endReason: 'deck_complete', tierCeiling: 5,
+    totalCards: 12, correct: 12, wrong: 0, mistakes: {}
+  });
+  assert.equal(rJ.tierPromoted, false);
+  assert.equal(pJ.stats.gradeAdjust, 0, 'Lower-tier single continent must not bump higher-tier profile');
 });
 
 

@@ -11903,6 +11903,7 @@ function applySoloTierProgression(profile, gr) {
   const currentTier = Math.max(1, Math.min(13, Math.floor(currentGrade)));
   const playedTier = Math.max(1, Math.min(13, Math.floor(gr.tierCeiling || currentTier)));
 
+  const isGlobe = gr.continent === 'globe';
   const totalCards = gr.totalCards || 0;
   const correct = gr.correct || 0;
   const wrong = gr.wrong || 0;
@@ -11910,10 +11911,10 @@ function applySoloTierProgression(profile, gr) {
   const completedWholeDeck = gr.endReason === 'deck_complete' && totalCards > 0 && correct >= totalCards;
   const zeroMistakes = wrong === 0 && mistakeCount === 0;
 
-  // Flawless full-deck clear in Solo mode: immediately advance to the next difficulty tier
+  // Flawless full-deck Globe clear in Solo mode: immediately advance to the next difficulty tier
   // above the tier played — ONLY if the player is currently below that target tier and NOT
-  // already above the tier they played.
-  if (completedWholeDeck && zeroMistakes) {
+  // already above the tier they played. Single-continent rounds use gradual +0.3 increments below.
+  if (isGlobe && completedWholeDeck && zeroMistakes) {
     const targetTier = Math.min(13, playedTier + 1);
     if (currentTier <= playedTier && currentTier < targetTier) {
       s.gradeAdjust = targetTier - baseGrade;
@@ -11929,7 +11930,7 @@ function applySoloTierProgression(profile, gr) {
   }
 
   const accuracy = correct / ((correct + wrong) || 1);
-  // Gradual drift for non-flawless rounds; never bump a profile upward from a lower-tier round.
+  // Gradual drift for non-flawless or single-continent rounds; never bump a profile upward from a lower-tier round.
   if (accuracy > 0.90 && correct >= 10 && currentTier <= playedTier) {
     s.gradeAdjust = (s.gradeAdjust || 0) + 0.3;
   } else if (accuracy < 0.65 && (correct + wrong) >= 5) {
