@@ -1390,29 +1390,24 @@ function fireConfetti(count) {
 
 }
 
-function estimateGrade(profile) {
-
+function getBaseGrade(profile) {
   if (profile && profile.isQuickRound) return 8;
-
   if (!profile || !profile.birthYear) return 5;
-
   const currentYear = new Date().getFullYear();
-
   let grade = currentYear - profile.birthYear - 5;
-
   // Floor at 1, then cap new profiles at tier 8 (Cartographer) BEFORE drift.
   // Tiers 9-13 (Geographer, Scholar, Expert, Master, Luminary) must be earned
-  // via gradeAdjust drift from sustained accurate play.
-  grade = Math.max(1, Math.min(8, grade));
+  // via gradeAdjust drift or flawless solo deck clears.
+  return Math.max(1, Math.min(8, grade));
+}
 
-  if (profile.stats && profile.stats.gradeAdjust) {
-
+function estimateGrade(profile) {
+  if (profile && profile.isQuickRound) return 8;
+  let grade = getBaseGrade(profile);
+  if (profile && profile.stats && profile.stats.gradeAdjust) {
     grade = Math.max(1, Math.min(13, grade + profile.stats.gradeAdjust));
-
   }
-
   return grade;
-
 }
 
 function getTierCeiling(grade, difficulty) {
@@ -4024,11 +4019,40 @@ var _avOnFinish = null;
 
 
 // ── Avatar lock & purchase model ──
-// Pre-beta: only blobby is locked. Post-beta: extend to all types except first 3.
-var LOCKED_AVATAR_TYPES = ['blobby'];
-// Per-type costs. Add new types here when you lock them.
-var AVATAR_TYPE_COSTS = { blobby: 50 };  // unlocks ALL items in a type
-var AVATAR_PACK_COSTS = { blobby: 10 };  // unlocks one category within a type
+// First 3 starter types (Classic/avataaars, Mini/miniavs, Persona/personas) are free.
+// All 11 additional avatar styles are locked and unlocked with in-game Stars (Type + per-category Packs).
+var LOCKED_AVATAR_TYPES = [
+  'adventurer', 'lorelei', 'thumbs', 'bottts', 'bigEars',
+  'croodles', 'notionists', 'pixelArt', 'funEmoji', 'blobby', 'bigSmile'
+];
+// Per-type costs (unlocks the style & its 3 starter preview items per category).
+var AVATAR_TYPE_COSTS = {
+  blobby:     150,
+  funEmoji:   250,
+  thumbs:     300,
+  bigSmile:   400,
+  croodles:   500,
+  bottts:     600,
+  bigEars:    750,
+  adventurer: 900,
+  lorelei:    1000,
+  pixelArt:   1200,
+  notionists: 1500
+};
+// Per-category pack costs (unlocks all remaining items in one category within a locked type).
+var AVATAR_PACK_COSTS = {
+  blobby:     50,
+  funEmoji:   75,
+  thumbs:     75,
+  bigSmile:   100,
+  croodles:   125,
+  bottts:     150,
+  bigEars:    175,
+  adventurer: 200,
+  lorelei:    225,
+  pixelArt:   250,
+  notionists: 300
+};
 var AVATAR_TYPE_COST_DEFAULT = 1500;
 var AVATAR_PACK_COST_DEFAULT = 300;
 function getAvatarTypeCost(typeKey) {
@@ -4048,6 +4072,24 @@ var AVATAR_PREVIEW_ITEMS = {
     hat:   ['none','beanie','crown']
   }
 };
+function getAvatarPreviewItems(typeKey, catKey) {
+  if (AVATAR_PREVIEW_ITEMS[typeKey] && AVATAR_PREVIEW_ITEMS[typeKey][catKey]) {
+    return AVATAR_PREVIEW_ITEMS[typeKey][catKey];
+  }
+  if (typeof FS === 'undefined' || !FS || !FS[typeKey]) return [];
+  var sh = FS[typeKey];
+  var cats = sh.cats ? sh.cats() : [];
+  var cat = cats.find(function(c) { return c.k === catKey; });
+  if (!cat || !cat.i || !cat.i.length) return [];
+  var picks = [];
+  var defVal = sh.def && sh.def.s && sh.def.s[cat.p];
+  if (defVal && cat.i.indexOf(defVal) !== -1 && picks.indexOf(defVal) === -1) picks.push(defVal);
+  if (cat.i.indexOf('none') !== -1 && picks.indexOf('none') === -1) picks.push('none');
+  for (var i = 0; i < cat.i.length && picks.length < 3; i++) {
+    if (picks.indexOf(cat.i[i]) === -1) picks.push(cat.i[i]);
+  }
+  return picks;
+}
 function isAvatarTypeLocked(typeKey) {
   return LOCKED_AVATAR_TYPES.indexOf(typeKey) !== -1;
 }
@@ -4062,7 +4104,7 @@ function isAvatarPackUnlocked(profile, typeKey, catKey) {
 function isAvatarItemUnlocked(profile, typeKey, catKey, itemKey) {
   if (!isAvatarTypeLocked(typeKey)) return true;
   if (isAvatarPackUnlocked(profile, typeKey, catKey)) return true;
-  var preview = AVATAR_PREVIEW_ITEMS[typeKey] && AVATAR_PREVIEW_ITEMS[typeKey][catKey];
+  var preview = getAvatarPreviewItems(typeKey, catKey);
   return !!(preview && preview.indexOf(itemKey) !== -1);
 }
 function ensureUnlockedAvatar(profile) {
@@ -4141,9 +4183,15 @@ function rgrid(){
   var prof=window.activeProfile;
 
   if(cT==="_face"){
+    var typeBal=(prof&&prof.stats&&prof.stats.cr)||0;
+    var balHdr=document.createElement("div");
+    balHdr.style.cssText="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;background:rgba(255,225,53,.08);border:1px solid rgba(255,225,53,.28);border-radius:12px;padding:7px 12px;margin-bottom:4px;font-size:11px;";
+    balHdr.innerHTML='<span style="color:rgba(255,255,255,.78);font-weight:600;">Unlock styles with Stars</span><span style="color:#ffe135;font-weight:700;">⭐ '+typeBal.toLocaleString()+'</span>';
+    grid.appendChild(balHdr);
     Object.keys(FS).forEach(function(fk){
       var sh=FS[fk];
       var locked=isAvatarTypeLocked(fk)&&!isAvatarTypeUnlocked(prof,fk);
+      var typePrice=getAvatarTypeCost(fk);
       var wrap=document.createElement("div");
       wrap.className="cw";
       var cd=document.createElement("div");
@@ -4160,8 +4208,8 @@ function rgrid(){
       cd.appendChild(im);
       if(locked){
         var ov2=document.createElement("div");
-        ov2.style.cssText="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;";
-        ov2.innerHTML='<div style="background:rgba(0,0,0,.65);color:#ffe135;font-size:18px;line-height:1;padding:7px 9px;border-radius:50%;">🔒</div>';
+        ov2.style.cssText="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;pointer-events:none;";
+        ov2.innerHTML='<div style="background:rgba(0,0,0,.68);color:#ffe135;font-size:16px;line-height:1;padding:6px 8px;border-radius:50%;">🔒</div><div style="background:rgba(0,0,0,.78);color:'+(typeBal>=typePrice?'#ffe135':'#ff8a9e')+';font-size:10px;font-weight:700;padding:2px 6px;border-radius:8px;line-height:1.1;">⭐'+typePrice+'</div>';
         cd.appendChild(ov2);
       }
       wrap.appendChild(cd);
@@ -4211,8 +4259,9 @@ function rgrid(){
   var cat=cats.find(function(c){return c.k===cT;});
   if(!cat)return;
 
-  // Inside a type (entered): if this category's pack is locked, show banner offering pack purchase
-  var packIsLocked=isAvatarTypeLocked(cF)&&!isAvatarPackUnlocked(prof,cF,cat.k);
+  // Inside a type (entered): if this category has locked items, show banner offering pack purchase
+  var hasLockedItems=cat.p!=="_skin"&&Array.isArray(cat.i)&&cat.i.some(function(item){return !isAvatarItemUnlocked(prof,cF,cat.k,item);});
+  var packIsLocked=isAvatarTypeLocked(cF)&&!isAvatarPackUnlocked(prof,cF,cat.k)&&hasLockedItems;
   if(packIsLocked){
     var bal=(prof&&prof.stats&&prof.stats.cr)||0;
     var packCost=getAvatarPackCost(cF);
@@ -4428,7 +4477,8 @@ function initAvatarBuilder(editMode, onFinish) {
 
     var av = activeProfile.avatar;
 
-    cF = av.faceKey || 'avataaars';
+    var origFaceKey = av.faceKey || 'avataaars';
+    cF = origFaceKey;
 
     if (isAvatarTypeLocked(cF) && !isAvatarTypeUnlocked(activeProfile, cF)) {
       var firstFree = Object.keys(FS).find(function(fk){return !isAvatarTypeLocked(fk) || isAvatarTypeUnlocked(activeProfile, fk);});
@@ -4437,9 +4487,10 @@ function initAvatarBuilder(editMode, onFinish) {
 
     ld(cF);
 
-    if (av.selections) Object.assign(sel, av.selections);
-
-    if (av.colors) Object.assign(col, av.colors);
+    if (cF === origFaceKey) {
+      if (av.selections) Object.assign(sel, av.selections);
+      if (av.colors) Object.assign(col, av.colors);
+    }
 
   } else {
 
@@ -11828,17 +11879,64 @@ function updateProfileStats(profile, gr) {
 
   s.lastPlayed = new Date().toISOString();
 
-  const accuracy = gr.correct / ((gr.correct + gr.wrong) || 1);
-  // No numerical bound on gradeAdjust — the only cap is the 1-13 tier clamp
-  // applied in estimateGrade(). A 6-year-old can climb to Luminary; a 35-year-old
-  // can fall to Explorer if their performance demands it.
-  if (accuracy > 0.90 && gr.correct >= 10) {
+  const tierPromo = applySoloTierProgression(profile, gr);
+
+  return {
+    crGain,
+    prevCR,
+    newCR: s.cr,
+    tierPromoted: tierPromo.tierPromoted,
+    prevTier: tierPromo.prevTier,
+    newTier: tierPromo.newTier,
+    newTitle: tierPromo.newTitle
+  };
+}
+
+function applySoloTierProgression(profile, gr) {
+  const s = (profile && profile.stats) ? profile.stats : null;
+  if (!s || !gr || gr.mode === 'h2h') {
+    return { tierPromoted: false };
+  }
+
+  const baseGrade = getBaseGrade(profile);
+  const currentGrade = estimateGrade(profile);
+  const currentTier = Math.max(1, Math.min(13, Math.floor(currentGrade)));
+  const playedTier = Math.max(1, Math.min(13, Math.floor(gr.tierCeiling || currentTier)));
+
+  const totalCards = gr.totalCards || 0;
+  const correct = gr.correct || 0;
+  const wrong = gr.wrong || 0;
+  const mistakeCount = gr.mistakes ? Object.keys(gr.mistakes).length : 0;
+  const completedWholeDeck = gr.endReason === 'deck_complete' && totalCards > 0 && correct >= totalCards;
+  const zeroMistakes = wrong === 0 && mistakeCount === 0;
+
+  // Flawless full-deck clear in Solo mode: immediately advance to the next difficulty tier
+  // above the tier played — ONLY if the player is currently below that target tier and NOT
+  // already above the tier they played.
+  if (completedWholeDeck && zeroMistakes) {
+    const targetTier = Math.min(13, playedTier + 1);
+    if (currentTier <= playedTier && currentTier < targetTier) {
+      s.gradeAdjust = targetTier - baseGrade;
+      return {
+        tierPromoted: true,
+        prevTier: currentTier,
+        newTier: targetTier,
+        newTitle: TIER_LABELS[Math.max(0, Math.min(12, targetTier - 1))] || 'Explorer'
+      };
+    }
+    // Already above the tier played (or already max Tier 13) — leave profile tier unchanged.
+    return { tierPromoted: false, prevTier: currentTier, newTier: currentTier };
+  }
+
+  const accuracy = correct / ((correct + wrong) || 1);
+  // Gradual drift for non-flawless rounds; never bump a profile upward from a lower-tier round.
+  if (accuracy > 0.90 && correct >= 10 && currentTier <= playedTier) {
     s.gradeAdjust = (s.gradeAdjust || 0) + 0.3;
-  } else if (accuracy < 0.65 && gr.correct + gr.wrong >= 5) {
+  } else if (accuracy < 0.65 && (correct + wrong) >= 5) {
     s.gradeAdjust = (s.gradeAdjust || 0) - 0.3;
   }
 
-  return { crGain, prevCR, newCR: s.cr };
+  return { tierPromoted: false, prevTier: currentTier, newTier: Math.max(1, Math.min(13, Math.floor(estimateGrade(profile)))) };
 }
 
 function checkBadges(profile, gr) {
@@ -12028,6 +12126,17 @@ function renderResults() {
         <span style="font-size:14px;color:var(--correct);font-weight:700;">${arrow} +${crInfo.crGain}</span>
       </div>
     </div>`;
+  }
+
+  if (!isQuickRound && !isH2H && profile && crInfo.tierPromoted) {
+    const newTierColor = TITLE_COLORS[Math.max(0, Math.min(12, (crInfo.newTier || 1) - 1))] || '#ffe135';
+    html += `<div style="text-align:center;margin:6px 0;padding:10px 12px;background:linear-gradient(135deg,rgba(34,209,122,.14),rgba(255,225,53,.12));border:1px solid rgba(34,209,122,.45);border-radius:14px;">
+      <div style="font-size:10px;color:#22d17a;text-transform:uppercase;letter-spacing:.12em;font-weight:700;margin-bottom:3px;">🏆 Flawless Deck · Tier Up!</div>
+      <div style="font-family:'Fredoka One',sans-serif;font-size:18px;color:${newTierColor};">Tier ${crInfo.prevTier} → Tier ${crInfo.newTier} · ${escHtml(crInfo.newTitle || '')}</div>
+    </div>`;
+    if (typeof spawnConfetti === 'function') {
+      try { spawnConfetti(); } catch (_) {}
+    }
   }
 
   if (isH2H) {

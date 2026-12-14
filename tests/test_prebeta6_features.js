@@ -559,7 +559,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v30'/, 'sw.js must be bumped to mapolis-cache-v30');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v31'/, 'sw.js must be bumped to mapolis-cache-v31');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1501,6 +1501,187 @@ test('Section 12: Exhaustive Solo, Back-button, and 728-iteration H2H deck simul
   assert.match(startSetupMatch[0], /_h2h\.sharedDeck\s*=\s*null;/, 'startH2HSetupScreen must reset _h2h.sharedDeck');
   const botRematchMatches = [...playHtml.matchAll(/_h2h\.matchId\s*=\s*'bot_'[\s\S]{0,200}?startH2HSetupScreen\(\);/g)];
   assert.ok(botRematchMatches.length >= 2, 'Both bot rematch handlers must generate a fresh bot matchId before launching setup');
+});
+
+test('betav1: avatar Star locks (11 styles + packs) and solo flawless full-deck tier advancement', () => {
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const avatarAssetsSrc = fs.readFileSync(path.join(__dirname, '..', 'avatar-assets.js'), 'utf8');
+
+  const extractFn = (name) => {
+    const startIdx = playHtml.indexOf(`function ${name}(`);
+    assert.ok(startIdx >= 0, `Missing function ${name}`);
+    let depth = 0, started = false, endIdx = startIdx;
+    for (let i = startIdx; i < playHtml.length; i++) {
+      if (playHtml[i] === '{') { depth++; started = true; }
+      else if (playHtml[i] === '}') {
+        depth--;
+        if (started && depth === 0) { endIdx = i + 1; break; }
+      }
+    }
+    return playHtml.slice(startIdx, endIdx);
+  };
+
+  const lockBlockStart = playHtml.indexOf('// ── Avatar lock & purchase model ──');
+  const lockBlockEnd = playHtml.indexOf('var cF="avataaars"', lockBlockStart);
+  assert.ok(lockBlockStart > 0 && lockBlockEnd > lockBlockStart, 'Avatar lock block must exist');
+  const lockBlock = playHtml.slice(lockBlockStart, lockBlockEnd);
+
+  const tierLabelsMatch = playHtml.match(/const TIER_LABELS = \[[\s\S]*?\];/);
+  assert.ok(tierLabelsMatch, 'TIER_LABELS must exist');
+
+  const vm = require('vm');
+  const ctx = {
+    window: {},
+    console,
+    Date,
+    Math,
+    Object,
+    Array,
+    recordStarPurchase: (profile, cost) => {
+      if ((profile.stats.cr || 0) < cost) return false;
+      profile.stats.cr -= cost;
+      return true;
+    }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(avatarAssetsSrc, ctx);
+  vm.runInContext(lockBlock, ctx);
+  vm.runInContext(tierLabelsMatch[0], ctx);
+  vm.runInContext(extractFn('getBaseGrade'), ctx);
+  vm.runInContext(extractFn('estimateGrade'), ctx);
+  vm.runInContext(extractFn('applySoloTierProgression'), ctx);
+
+  // 1. Avatar locking checks
+  const allTypes = Object.keys(ctx.FS);
+  assert.equal(allTypes.length, 14, 'Expected 14 avatar types');
+  const freeTypes = allTypes.filter(k => !ctx.isAvatarTypeLocked(k));
+  const lockedTypes = allTypes.filter(k => ctx.isAvatarTypeLocked(k));
+  assert.deepEqual(freeTypes, ['avataaars', 'miniavs', 'personas'], 'First 3 starter avatar types must remain free');
+  assert.equal(lockedTypes.length, 11, 'Remaining 11 avatar types must be locked for Star unlocks');
+
+  const prof = { id: 'p_av', stats: { cr: 1000 }, unlockedAvatar: { types: {}, packs: {} } };
+  for (const fk of lockedTypes) {
+    assert.equal(ctx.isAvatarTypeUnlocked(prof, fk), false, `${fk} must start locked`);
+    assert.ok(ctx.getAvatarTypeCost(fk) >= 150, `${fk} type cost must be >= 150 Stars`);
+    assert.ok(ctx.getAvatarPackCost(fk) >= 50, `${fk} pack cost must be >= 50 Stars`);
+    const cats = ctx.FS[fk].cats().filter(c => c.p !== '_skin' && c.i.length > 0);
+    for (const c of cats) {
+      const preview = ctx.getAvatarPreviewItems(fk, c.k);
+      assert.ok(preview.length >= 1 && preview.length <= 3, `${fk}.${c.k} must expose 1-3 starter preview items`);
+      const defVal = ctx.FS[fk].def && ctx.FS[fk].def.s && ctx.FS[fk].def.s[c.p];
+      if (defVal && c.i.includes(defVal)) {
+        assert.ok(preview.includes(defVal), `${fk}.${c.k} starter preview must include default item ${defVal}`);
+      }
+      if (c.i.length > 3) {
+        const lockedItem = c.i.find(item => !preview.includes(item));
+        assert.ok(lockedItem, `${fk}.${c.k} must have locked items behind its pack`);
+        assert.equal(ctx.isAvatarItemUnlocked(prof, fk, c.k, lockedItem), false);
+      }
+    }
+  }
+
+  // Purchasing a locked type & category pack deducts Stars and unlocks items
+  const poorProf = { id: 'p_poor', stats: { cr: 50 }, unlockedAvatar: { types: {}, packs: {} } };
+  assert.equal(ctx.purchaseAvatarType(poorProf, 'bottts').ok, false, 'Insufficient Stars must be rejected');
+
+  const buyType = ctx.purchaseAvatarType(prof, 'bottts');
+  assert.equal(buyType.ok, true, 'Purchasing bottts with enough Stars must succeed');
+  assert.equal(prof.stats.cr, 400, 'bottts costs 600 Stars');
+  assert.equal(ctx.isAvatarTypeUnlocked(prof, 'bottts'), true);
+
+  const buyPack = ctx.purchaseAvatarPack(prof, 'bottts', 'eyes');
+  assert.equal(buyPack.ok, true, 'Purchasing bottts eyes pack must succeed');
+  assert.equal(prof.stats.cr, 250, 'bottts eyes pack costs 150 Stars');
+  for (const eyeItem of ctx.FS.bottts.cats().find(c => c.k === 'eyes').i) {
+    assert.equal(ctx.isAvatarItemUnlocked(prof, 'bottts', 'eyes', eyeItem), true);
+  }
+
+  // 2. Solo flawless full-deck tier promotion checks
+  const curYear = new Date().getFullYear();
+  const makeProfile = (baseTier, adjust = 0) => ({
+    birthYear: curYear - (baseTier + 5),
+    stats: { gradeAdjust: adjust }
+  });
+
+  // Case A: Tier 5 player clears Tier 5 full deck flawlessly -> promoted to Tier 6
+  const pA = makeProfile(5, 0);
+  const rA = ctx.applySoloTierProgression(pA, {
+    mode: 'all', endReason: 'deck_complete', tierCeiling: 5,
+    totalCards: 12, correct: 12, wrong: 0, mistakes: {}
+  });
+  assert.equal(rA.tierPromoted, true);
+  assert.equal(rA.prevTier, 5);
+  assert.equal(rA.newTier, 6);
+  assert.equal(ctx.estimateGrade(pA), 6);
+
+  // Case B: Tier 5 player clears Tier 7 (Hard) full deck flawlessly -> promoted to Tier 8
+  const pB = makeProfile(5, 0);
+  const rB = ctx.applySoloTierProgression(pB, {
+    mode: 'timed', endReason: 'deck_complete', tierCeiling: 7,
+    totalCards: 18, correct: 18, wrong: 0, mistakes: {}
+  });
+  assert.equal(rB.tierPromoted, true);
+  assert.equal(rB.newTier, 8);
+  assert.equal(ctx.estimateGrade(pB), 8);
+
+  // Case C: Tier 8 player clears Tier 5 (lower tier) full deck flawlessly -> profile NOT changed
+  const pC = makeProfile(8, 0);
+  const rC = ctx.applySoloTierProgression(pC, {
+    mode: 'all', endReason: 'deck_complete', tierCeiling: 5,
+    totalCards: 15, correct: 15, wrong: 0, mistakes: {}
+  });
+  assert.equal(rC.tierPromoted, false);
+  assert.equal(pC.stats.gradeAdjust, 0, 'Must not modify gradeAdjust when player is already above played tier');
+  assert.equal(ctx.estimateGrade(pC), 8);
+
+  // Case D: Tier 8 player clears Easy (Tier 7) full deck flawlessly -> already above Tier 7, profile NOT changed
+  const pD = makeProfile(8, 0);
+  const rD = ctx.applySoloTierProgression(pD, {
+    mode: 'all', endReason: 'deck_complete', tierCeiling: 7,
+    totalCards: 20, correct: 20, wrong: 0, mistakes: {}
+  });
+  assert.equal(rD.tierPromoted, false);
+  assert.equal(pD.stats.gradeAdjust, 0, 'Easy deck (Tier 7) must not promote a Tier 8 player');
+  assert.equal(ctx.estimateGrade(pD), 8);
+
+  // Case E: Tier 5 player clears Tier 5 full deck with 1 mistake -> no instant tier jump
+  const pE = makeProfile(5, 0);
+  const rE = ctx.applySoloTierProgression(pE, {
+    mode: 'all', endReason: 'deck_complete', tierCeiling: 5,
+    totalCards: 12, correct: 11, wrong: 1, mistakes: { country_fr: 1 }
+  });
+  assert.equal(rE.tierPromoted, false);
+  assert.equal(Math.floor(ctx.estimateGrade(pE)), 5);
+
+  // Case F: Tier 5 player gets 100% on partial timed round (time_up) -> no instant tier jump
+  const pF = makeProfile(5, 0);
+  const rF = ctx.applySoloTierProgression(pF, {
+    mode: 'timed', endReason: 'time_up', tierCeiling: 5,
+    totalCards: 20, correct: 8, wrong: 0, mistakes: {}
+  });
+  assert.equal(rF.tierPromoted, false);
+  assert.equal(ctx.estimateGrade(pF), 5);
+
+  // Case G: Tier 13 player (Luminary) clears Tier 13 flawlessly -> stays capped at 13
+  const pG = makeProfile(8, 5);
+  assert.equal(ctx.estimateGrade(pG), 13);
+  const rG = ctx.applySoloTierProgression(pG, {
+    mode: 'all', endReason: 'deck_complete', tierCeiling: 13,
+    totalCards: 10, correct: 10, wrong: 0, mistakes: {}
+  });
+  assert.equal(rG.tierPromoted, false);
+  assert.equal(ctx.estimateGrade(pG), 13);
+
+  // Case H: Tier 8 player clears Tier 8 flawlessly -> advances into earned upper tiers (Tier 9 Geographer)
+  const pH = makeProfile(8, 0);
+  const rH = ctx.applySoloTierProgression(pH, {
+    mode: 'all', endReason: 'deck_complete', tierCeiling: 8,
+    totalCards: 14, correct: 14, wrong: 0, mistakes: {}
+  });
+  assert.equal(rH.tierPromoted, true);
+  assert.equal(rH.newTier, 9);
+  assert.equal(rH.newTitle, 'Geographer');
+  assert.equal(ctx.estimateGrade(pH), 9);
 });
 
 
