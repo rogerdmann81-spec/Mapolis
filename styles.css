@@ -342,6 +342,10 @@ overflow-y:auto; overflow-x:hidden;
   border:1px solid rgba(91,143,255,.2);
   padding:2px 7px; border-radius:100px;
 }
+.credits-license-note {
+  flex-shrink:0; font-size:10px; font-weight:600; letter-spacing:.04em;
+  white-space:nowrap; color:rgba(168,184,220,.45);
+}
 
 /* Panel card — replaces old standards-card */
 .credits-standards-card {
