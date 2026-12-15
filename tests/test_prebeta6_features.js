@@ -559,7 +559,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v33'/, 'sw.js must be bumped to mapolis-cache-v33');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v34'/, 'sw.js must be bumped to mapolis-cache-v34');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1370,7 +1370,11 @@ test('Section 11: SEO indexing, sitemap, robots.txt, updated Beta Welcome copy, 
   // Leftover dev copy / debug / scratch artifact checks
   assert.ok(!/Data coming in Phase 5/i.test(playHtml), 'Stale Phase 5 placeholder text must be removed');
   assert.ok(!/nova_scotia rawRings/.test(playHtml), 'Dead Nova Scotia debug logging must be removed');
-  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'public')), 'Unused public/ directory with scratch paste artifact must be removed');
+  const publicDir = path.join(__dirname, '..', 'public');
+  if (fs.existsSync(publicDir)) {
+    const publicEntries = fs.readdirSync(publicDir).filter(e => e !== 'assets');
+    assert.deepEqual(publicEntries, [], 'Unused public/ directory with scratch paste artifact must be removed');
+  }
 });
 
 test('Section 12: Exhaustive Solo, Back-button, and 728-iteration H2H deck simulations have zero leaks or duplicates', () => {

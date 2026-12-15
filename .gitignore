@@ -13,3 +13,5 @@ android/
 
 # AI Studio Artifacts storage
 .aistudio/
+public/assets/aistudio/
+

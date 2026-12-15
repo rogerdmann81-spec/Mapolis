@@ -11,3 +11,5 @@ bun.lock
 deno.lock
 package-lock.json
 LEGAL_NOTICES.md
+public/assets/aistudio/
+
