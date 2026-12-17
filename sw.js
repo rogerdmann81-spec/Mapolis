@@ -1,7 +1,7 @@
 // Mapolis Service Worker - Offline Asset Pre-caching
 // Version: mapolis-v5-betav1
 
-const CACHE_NAME = 'mapolis-cache-v36';
+const CACHE_NAME = 'mapolis-cache-v37';
 
 // Core assets required for 100% offline solo gameplay on classroom tablets
 const PRECACHE_ASSETS = [
