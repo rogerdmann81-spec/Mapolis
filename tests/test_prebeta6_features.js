@@ -118,14 +118,14 @@ test('friendStore exposes all required compliance-safe RPC methods', () => {
   }
 });
 
-test('Israel Genesis Card covers Zionism, diverse Jewish viewpoints, the Nakba, West Bank settlements, settler violence, apartheid, indirect/regional deaths, ethnic cleansing, genocide, and Jerusalem Day Flag March', () => {
+test('Israel Genesis Card covers European settler Zionist project, the Nakba, West Bank settlements, settler violence, apartheid, indirect/regional deaths, ethnic cleansing, genocide, and Jerusalem Day Flag March', () => {
   const genesisData = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'genesis-cards.json'), 'utf8'));
   const israel = prebeta6.resolveGenesisCard(genesisData, 'israel');
   assert.ok(israel, 'Israel card must exist');
   const combined = `${israel.turningPoint} ${israel.story} ${israel.contestedNote}`.toLowerCase();
-  assert.ok(combined.includes('zionism'), 'Israel card must mention Zionism');
-  assert.ok(combined.includes('europe') && combined.includes('united states'), 'Israel card must connect Zionism to Europe and the United States');
-  assert.ok(combined.includes('opposing viewpoints') && combined.includes('jewish communities'), 'Israel card must note opposing viewpoints in Jewish communities worldwide');
+  assert.ok(combined.includes('zionist'), 'Israel card must mention Zionist project/settlers');
+  assert.ok(combined.includes('european settler zionist project'), 'Israel card must describe the European settler Zionist project');
+  assert.ok(combined.includes('between 400 and 500 palestinian towns and villages') && combined.includes('ethnically cleansed'), 'Israel card must note the 400-500 Palestinian towns and villages ethnically cleansed in the Nakba');
   assert.ok(combined.includes('nakba'), 'Israel card must mention the Nakba');
   assert.ok(combined.includes('west bank') && combined.includes('settlement'), 'Israel card must mention West Bank settlements');
   assert.ok(combined.includes('settler violence') && combined.includes('5,300'), 'Israel card must include settler violence estimates');
@@ -559,7 +559,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v38'/, 'sw.js must be bumped to mapolis-cache-v38');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v39'/, 'sw.js must be bumped to mapolis-cache-v39');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
