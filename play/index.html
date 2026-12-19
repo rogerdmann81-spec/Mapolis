@@ -7429,7 +7429,7 @@ async function fetchRealH2HQueueStats() {
       }
 
       // 2. Query registered player population currently on the network
-      var pRes = await fetch(SUPABASE_URL + '/rest/v1/profiles?select=player_id', {
+      var pRes = await fetch(SUPABASE_URL + '/rest/v1/leaderboard_profiles?select=player_id', {
         method: 'HEAD',
         headers: headers
       });

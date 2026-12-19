@@ -273,7 +273,10 @@ async function getCurrentUser() {
   if (!session || !session.user || !session.user.id) return null;
 
   const authUid = session.user.id;
-  if (!isSupabaseConfigured()) return { id: null, authUid, isAdmin: false };
+  const jwtAdmin = Boolean(
+    session.user.app_metadata && session.user.app_metadata.role === 'admin'
+  );
+  if (!isSupabaseConfigured()) return { id: null, authUid, isAdmin: jwtAdmin };
 
   try {
     const url = SUPABASE_URL
@@ -281,19 +284,19 @@ async function getCurrentUser() {
       + '&select=player_id,is_admin&limit=1';
 
     const resp = await fetch(url, { headers: authedHeaders() });
-    if (!resp.ok) return { id: null, authUid, isAdmin: false };
+    if (!resp.ok) return { id: null, authUid, isAdmin: jwtAdmin };
 
     const rows = await resp.json();
-    if (!rows.length) return { id: null, authUid, isAdmin: false };
+    if (!rows.length) return { id: null, authUid, isAdmin: jwtAdmin };
 
     return {
       id: rows[0].player_id,
       authUid,
-      isAdmin: rows[0].is_admin === true
+      isAdmin: jwtAdmin || rows[0].is_admin === true
     };
   } catch (e) {
     console.warn('[getCurrentUser] Lookup failed:', e);
-    return { id: null, authUid, isAdmin: false };
+    return { id: null, authUid, isAdmin: jwtAdmin };
   }
 }
 
@@ -305,22 +308,16 @@ const syncStore = {
     if (!isSupabaseConfigured() || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
       return (typeof allProfiles !== 'undefined') ? allProfiles : [];
     }
+    const session = _getSession();
+    if (!session || !session.access_token || !session.user || session.user.is_anonymous !== false) {
+      return [];
+    }
     try {
       const url = SUPABASE_URL + '/rest/v1/profiles?select=*&order=created_at.desc';
-      // Try authedHeaders() first; if user is not an educator/admin or auth fails, fallback to anon headers
-      let resp = await fetch(url, {
+      const resp = await fetch(url, {
         method: 'GET',
         headers: authedHeaders()
       });
-      if (!resp.ok) {
-        resp = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'apikey': SUPABASE_KEY,
-            'Authorization': 'Bearer ' + SUPABASE_KEY
-          }
-        });
-      }
       if (!resp.ok) throw new Error('fetchAllProfiles status ' + resp.status);
       const rows = await resp.json();
       return rows.map(r => this._mapRowToProfile(r, r.auth_uid));
@@ -599,10 +596,7 @@ const syncStore = {
     if (isBrowserOnline() && isSupabaseConfigured()) {
       try {
         const qs = '?select=player_id,handle,country,stats,cr,birth_year,avatar_face,avatar_svg&order=cr.desc.nullslast&limit=100';
-        let resp = await fetch(SUPABASE_URL + '/rest/v1/leaderboard_profiles' + qs, { headers: authedHeaders() });
-        if (!resp.ok) {
-          resp = await fetch(SUPABASE_URL + '/rest/v1/profiles' + qs, { headers: authedHeaders() });
-        }
+        const resp = await fetch(SUPABASE_URL + '/rest/v1/leaderboard_profiles' + qs, { headers: authedHeaders() });
         if (resp.ok) {
           const rows = await resp.json();
           const ts = Date.now();
@@ -1041,8 +1035,7 @@ function _adminNotesHeaders() {
   }
   return {
     'Content-Type': 'application/json',
-    'apikey': SUPABASE_KEY,
-    'Authorization': 'Bearer ' + SUPABASE_KEY
+    'apikey': SUPABASE_KEY
   };
 }
 

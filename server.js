@@ -7,6 +7,17 @@ const PORT = 3000;
 
 app.use(express.json());
 
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  if (req.path === '/admin' || req.path.startsWith('/admin/') || req.path === '/play/admin' || req.path.startsWith('/play/admin/')) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  }
+  next();
+});
+
 // Specific app routes
 app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'play', 'admin', 'index.html'));

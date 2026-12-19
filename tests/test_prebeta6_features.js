@@ -559,7 +559,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v39'/, 'sw.js must be bumped to mapolis-cache-v39');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v40'/, 'sw.js must be bumped to mapolis-cache-v40');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1705,6 +1705,48 @@ test('betav1: avatar Star locks (11 styles + packs) and solo flawless full-deck 
   });
   assert.equal(rJ.tierPromoted, false);
   assert.equal(pJ.stats.gradeAdjust, 0, 'Lower-tier single continent must not bump higher-tier profile');
+});
+
+test('Section 14: HTTP security headers, hardened admin auth/CSP/fonts, and leaderboard_profiles isolation', () => {
+  const acorn = require('acorn');
+  const netlifyToml = fs.readFileSync(path.join(__dirname, '..', 'netlify.toml'), 'utf8');
+  const adminHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'admin', 'index.html'), 'utf8');
+  const playHtml = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
+  const sharedJs = fs.readFileSync(path.join(__dirname, '..', 'assets', 'shared.js'), 'utf8');
+
+  // Netlify security headers
+  assert.match(netlifyToml, /X-Frame-Options\s*=\s*"DENY"/, 'netlify.toml must set X-Frame-Options: DENY');
+  assert.match(netlifyToml, /X-Content-Type-Options\s*=\s*"nosniff"/, 'netlify.toml must set X-Content-Type-Options: nosniff');
+  assert.match(netlifyToml, /Referrer-Policy\s*=\s*"strict-origin-when-cross-origin"/, 'netlify.toml must set Referrer-Policy');
+  assert.match(netlifyToml, /Permissions-Policy\s*=/, 'netlify.toml must set Permissions-Policy');
+  assert.match(netlifyToml, /Strict-Transport-Security\s*=/, 'netlify.toml must set HSTS');
+  assert.match(netlifyToml, /Content-Security-Policy\s*=.*frame-ancestors 'none'/, 'netlify.toml CSP must enforce frame-ancestors none');
+  assert.match(netlifyToml, /for\s*=\s*"\/admin"[\s\S]*Cache-Control\s*=\s*"no-store"/, '/admin must set Cache-Control: no-store');
+  assert.match(netlifyToml, /for\s*=\s*"\/admin"[\s\S]*X-Robots-Tag\s*=\s*"noindex, nofollow"/, '/admin must set X-Robots-Tag: noindex, nofollow');
+
+  // Admin portal hardening
+  assert.match(adminHtml, /<link rel="stylesheet" href="\/fonts\.css">/, 'Admin portal must use self-hosted /fonts.css');
+  assert.ok(!/fonts\.googleapis\.com/i.test(adminHtml), 'Admin portal must not load external Google Fonts');
+  assert.match(adminHtml, /<meta http-equiv="Content-Security-Policy"/, 'Admin portal must include CSP meta tag');
+  assert.ok(!/ADMIN_PW|nsg_admin_pw|Enter Master Password/i.test(adminHtml), 'Admin portal must not contain hardcoded master password');
+  assert.ok(!/<!--[\s\S]*?-->/.test(adminHtml), 'Admin portal must not contain HTML comments');
+
+  // Every inline script in admin portal must parse cleanly and have zero comments
+  const re = /<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  let scriptCount = 0;
+  let commentCount = 0;
+  while ((m = re.exec(adminHtml)) !== null) {
+    scriptCount++;
+    acorn.parse(m[1], { ecmaVersion: 'latest', onComment: () => { commentCount++; } });
+  }
+  assert.ok(scriptCount >= 1, 'Admin portal must contain inline scripts');
+  assert.equal(commentCount, 0, 'Admin portal inline scripts must have zero dev comments');
+
+  // Shared layer & H2H stats must use leaderboard_profiles and never fall back to anon admin reads
+  assert.ok(!/rest\/v1\/profiles'\s*\+\s*qs/.test(sharedJs), 'fetchLeaderboard must not fall back to direct profiles table');
+  assert.match(sharedJs, /session\.user\.app_metadata\s*&&\s*session\.user\.app_metadata\.role\s*===\s*'admin'/, 'getCurrentUser must recognize server-set app_metadata admin role');
+  assert.match(playHtml, /\/rest\/v1\/leaderboard_profiles\?select=player_id/, 'H2H queue stats must query leaderboard_profiles instead of profiles');
 });
 
 
