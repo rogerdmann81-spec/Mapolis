@@ -222,9 +222,25 @@ body.impersonating .screen { padding-bottom: 54px !important; }
     <input id="admin-pw-input" type="password" autocomplete="current-password" placeholder="Password"
       style="width:100%;background:#0d0f1a;border:1px solid rgba(91,143,255,.3);border-radius:12px;padding:12px 14px;color:#fff;font-size:14px;font-family:'Nunito',sans-serif;margin-bottom:8px;box-sizing:border-box;">
     <div id="admin-pw-error" style="display:none;color:#f04060;font-size:11px;margin-bottom:8px;">Sign-in failed</div>
+    <div id="admin-pw-info" style="display:none;color:#22d17a;font-size:11px;margin-bottom:8px;"></div>
     <div style="display:flex;gap:8px;margin-top:6px;">
       <button id="btn-admin-login" onclick="adminSubmitPw()" style="width:100%;padding:12px;background:#3b6ef8;border:none;border-radius:12px;color:#fff;font-size:14px;font-weight:800;cursor:pointer;">Sign In</button>
     </div>
+    <button id="btn-admin-forgot" onclick="adminRequestPasswordReset()" style="margin-top:12px;background:none;border:none;color:var(--dim);font-size:12px;cursor:pointer;text-decoration:underline;">Forgot / Reset password</button>
+  </div>
+</div>
+
+<div id="admin-setpw-modal" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(6,13,46,.95);backdrop-filter:blur(10px);align-items:center;justify-content:center;">
+  <div style="background:#111428;border:1px solid rgba(91,143,255,.25);border-radius:20px;padding:28px 24px;width:min(360px,90vw);text-align:center;">
+    <div style="font-size:32px;margin-bottom:8px;">🔑</div>
+    <div style="font-family:'Fredoka One',sans-serif;font-size:20px;color:#fff;margin-bottom:4px;">Set Admin Password</div>
+    <div id="admin-setpw-email" style="font-size:12px;color:var(--dim);margin-bottom:16px;">Choose a strong password for your Mapolis Admin account</div>
+    <input id="admin-newpw-input" type="password" autocomplete="new-password" placeholder="New Password (min 10 characters)"
+      style="width:100%;background:#0d0f1a;border:1px solid rgba(91,143,255,.3);border-radius:12px;padding:12px 14px;color:#fff;font-size:14px;font-family:'Nunito',sans-serif;margin-bottom:8px;box-sizing:border-box;">
+    <input id="admin-newpw-confirm" type="password" autocomplete="new-password" placeholder="Confirm New Password"
+      style="width:100%;background:#0d0f1a;border:1px solid rgba(91,143,255,.3);border-radius:12px;padding:12px 14px;color:#fff;font-size:14px;font-family:'Nunito',sans-serif;margin-bottom:8px;box-sizing:border-box;">
+    <div id="admin-setpw-error" style="display:none;color:#f04060;font-size:11px;margin-bottom:8px;"></div>
+    <button id="btn-admin-setpw" onclick="adminSaveNewPassword()" style="width:100%;padding:12px;background:#3b6ef8;border:none;border-radius:12px;color:#fff;font-size:14px;font-weight:800;cursor:pointer;margin-top:4px;">Save Password &amp; Enter</button>
   </div>
 </div>
 
@@ -2056,14 +2072,136 @@ function showAdminReplyModal(noteId) {
 </script>
 
 <script>
+async function adminRequestPasswordReset() {
+  var emailInp = document.getElementById('admin-email-input');
+  var err = document.getElementById('admin-pw-error');
+  var info = document.getElementById('admin-pw-info');
+  var btn = document.getElementById('btn-admin-forgot');
+  var email = (emailInp ? emailInp.value : '').trim();
+  if (err) err.style.display = 'none';
+  if (info) info.style.display = 'none';
+  if (!email) {
+    if (err) { err.textContent = 'Enter your admin email above first.'; err.style.display = 'block'; }
+    if (emailInp) emailInp.focus();
+    return;
+  }
+  if (typeof sendPasswordResetEmail !== 'function') return;
+  if (btn) btn.disabled = true;
+  try {
+    await sendPasswordResetEmail(email, window.location.origin + '/admin');
+    if (info) {
+      info.textContent = 'If that account exists, a password reset link has been sent.';
+      info.style.display = 'block';
+    }
+  } catch (e) {
+    if (err) { err.textContent = e && e.message ? e.message : 'Could not send reset email.'; err.style.display = 'block'; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function adminSaveNewPassword() {
+  var pwInp = document.getElementById('admin-newpw-input');
+  var cfInp = document.getElementById('admin-newpw-confirm');
+  var err = document.getElementById('admin-setpw-error');
+  var btn = document.getElementById('btn-admin-setpw');
+  var setModal = document.getElementById('admin-setpw-modal');
+  var loginModal = document.getElementById('admin-pw-modal');
+  var pw = pwInp ? pwInp.value : '';
+  var cf = cfInp ? cfInp.value : '';
+
+  if (err) err.style.display = 'none';
+  if (!pw || pw.length < 10) {
+    if (err) { err.textContent = 'Password must be at least 10 characters.'; err.style.display = 'block'; }
+    if (pwInp) pwInp.focus();
+    return;
+  }
+  if (pw !== cf) {
+    if (err) { err.textContent = 'Passwords do not match.'; err.style.display = 'block'; }
+    if (cfInp) cfInp.focus();
+    return;
+  }
+  if (typeof updateAuthPassword !== 'function') {
+    if (err) { err.textContent = 'Authentication service unavailable.'; err.style.display = 'block'; }
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+  try {
+    await updateAuthPassword(pw);
+    var currentUser = (typeof getCurrentUser === 'function') ? await getCurrentUser() : null;
+    if (!currentUser || !currentUser.isAdmin) {
+      if (typeof signOut === 'function') await signOut();
+      if (setModal) setModal.style.display = 'none';
+      if (loginModal) loginModal.style.display = 'flex';
+      var lErr = document.getElementById('admin-pw-error');
+      if (lErr) { lErr.textContent = 'This account does not have admin privileges.'; lErr.style.display = 'block'; }
+      return;
+    }
+    if (pwInp) pwInp.value = '';
+    if (cfInp) cfInp.value = '';
+    if (setModal) setModal.style.display = 'none';
+    if (loginModal) loginModal.style.display = 'none';
+    _adminViewProfile = null;
+    await refreshCloudData();
+    renderAdmin();
+    if (typeof showToast === 'function') showToast('Admin password saved ✓');
+  } catch (e) {
+    if (err) { err.textContent = e && e.message ? e.message : 'Could not save password.'; err.style.display = 'block'; }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Save Password & Enter'; }
+  }
+}
+
 (async function initAdmin() {
   var modal = document.getElementById('admin-pw-modal');
+  var setModal = document.getElementById('admin-setpw-modal');
 
   document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Enter') return;
+    var sm = document.getElementById('admin-setpw-modal');
+    if (sm && sm.style.display !== 'none') { adminSaveNewPassword(); return; }
     var m = document.getElementById('admin-pw-modal');
-    if (!m || m.style.display === 'none') return;
-    if (e.key === 'Enter') adminSubmitPw();
+    if (m && m.style.display !== 'none') adminSubmitPw();
   });
+
+  var rawHash = (window.location.hash || '').replace(/^#/, '');
+  if (rawHash) {
+    var hp = new URLSearchParams(rawHash);
+    var hErr = hp.get('error_description') || hp.get('error');
+    var hToken = hp.get('access_token');
+    var hRefresh = hp.get('refresh_token');
+    var hType = hp.get('type');
+    if (hErr || hToken) {
+      try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_) {}
+    }
+    if (hErr) {
+      var errEl = document.getElementById('admin-pw-error');
+      if (errEl) { errEl.textContent = hErr.replace(/\+/g, ' '); errEl.style.display = 'block'; }
+    } else if (hToken && (hType === 'recovery' || hType === 'invite' || hType === 'magiclink')) {
+      try {
+        var sess = (typeof completeRecoverySession === 'function') ? await completeRecoverySession(hToken, hRefresh) : null;
+        var recUser = (typeof getCurrentUser === 'function') ? await getCurrentUser() : null;
+        if (recUser && recUser.isAdmin) {
+          if (modal) modal.style.display = 'none';
+          var subEl = document.getElementById('admin-setpw-email');
+          if (subEl && sess && sess.user && sess.user.email) {
+            subEl.textContent = 'Set a strong password for ' + sess.user.email;
+          }
+          if (setModal) setModal.style.display = 'flex';
+          var npw = document.getElementById('admin-newpw-input');
+          if (npw) setTimeout(function(){ npw.focus(); }, 80);
+          return;
+        } else {
+          if (typeof signOut === 'function') await signOut();
+          var errBox = document.getElementById('admin-pw-error');
+          if (errBox) { errBox.textContent = 'This account does not have admin privileges.'; errBox.style.display = 'block'; }
+        }
+      } catch (e) {
+        var errBox2 = document.getElementById('admin-pw-error');
+        if (errBox2) { errBox2.textContent = 'Setup link expired or invalid. Request a new reset link.'; errBox2.style.display = 'block'; }
+      }
+    }
+  }
 
   try {
     var existingUser = (typeof getCurrentUser === 'function') ? await getCurrentUser() : null;

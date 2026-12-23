@@ -221,6 +221,73 @@ async function signOut() {
   _clearSession();
 }
 
+async function completeRecoverySession(accessToken, refreshToken) {
+  if (!isSupabaseConfigured()) throw new Error('Supabase not configured');
+  if (!accessToken) throw new Error('Missing recovery token');
+  const resp = await fetch(SUPABASE_URL + '/auth/v1/user', {
+    method: 'GET',
+    headers: {
+      'apikey': SUPABASE_KEY,
+      'Authorization': 'Bearer ' + accessToken
+    }
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.message || err.msg || ('Recovery session invalid (' + resp.status + ')'));
+  }
+  const user = await resp.json();
+  const session = {
+    access_token: accessToken,
+    refresh_token: refreshToken || null,
+    user: user
+  };
+  _saveSession(session);
+  return session;
+}
+
+async function updateAuthPassword(newPassword) {
+  if (!isSupabaseConfigured()) throw new Error('Supabase not configured');
+  const session = _getSession();
+  if (!session || !session.access_token) throw new Error('No active session');
+  const resp = await fetch(SUPABASE_URL + '/auth/v1/user', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SUPABASE_KEY,
+      'Authorization': 'Bearer ' + session.access_token
+    },
+    body: JSON.stringify({ password: newPassword })
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.message || err.msg || ('Could not update password (' + resp.status + ')'));
+  }
+  const updatedUser = await resp.json().catch(() => null);
+  if (updatedUser && updatedUser.id) {
+    session.user = updatedUser;
+    _saveSession(session);
+  }
+  return { ok: true, user: updatedUser || session.user };
+}
+
+async function sendPasswordResetEmail(email, redirectTo) {
+  if (!isSupabaseConfigured()) throw new Error('Supabase not configured');
+  const qs = redirectTo ? ('?redirect_to=' + encodeURIComponent(redirectTo)) : '';
+  const resp = await fetch(SUPABASE_URL + '/auth/v1/recover' + qs, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'apikey': SUPABASE_KEY
+    },
+    body: JSON.stringify({ email })
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    throw new Error(err.message || err.msg || ('Could not send reset email (' + resp.status + ')'));
+  }
+  return { ok: true };
+}
+
 // Generates an RFC 4122 v4 UUID. Prefers crypto.randomUUID() (all modern
 // browsers, secure context). Falls back to Math.random-based shim only if
 // crypto.randomUUID is unavailable.
@@ -1771,6 +1838,12 @@ if (typeof window !== 'undefined') {
   window.isSupabaseConfigured = isSupabaseConfigured;
   window.authedHeaders = authedHeaders;
   window.signInAnonymous = signInAnonymous;
+  window.signInWithEmail = signInWithEmail;
+  window.signOut = signOut;
+  window.getCurrentUser = getCurrentUser;
+  window.completeRecoverySession = completeRecoverySession;
+  window.updateAuthPassword = updateAuthPassword;
+  window.sendPasswordResetEmail = sendPasswordResetEmail;
   window.notesStore = notesStore;
   window.h2hStore = h2hStore;
   window.friendStore = friendStore;
@@ -1779,6 +1852,6 @@ if (typeof window !== 'undefined') {
   window.escapeAvatarHtml = escapeAvatarHtml;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { syncStore, mapolisUUID, mergeProfiles, submitRound, flushPendingRounds, getPendingRounds, ensureAuthSession, notesStore, h2hStore, friendStore, gameStatsStore, authedHeaders, isSupabaseConfigured, SUPABASE_URL, sanitizeAvatarSvgUrl, escapeAvatarHtml };
+  module.exports = { syncStore, mapolisUUID, mergeProfiles, submitRound, flushPendingRounds, getPendingRounds, ensureAuthSession, completeRecoverySession, updateAuthPassword, sendPasswordResetEmail, notesStore, h2hStore, friendStore, gameStatsStore, authedHeaders, isSupabaseConfigured, SUPABASE_URL, sanitizeAvatarSvgUrl, escapeAvatarHtml };
 }
 

@@ -559,7 +559,7 @@ test('Section 1: security, compliance text, PBKDF2 password hashing, recovery do
   assert.match(recoveryDoc, /\/api\/request-recovery/, 'SUPABASE_RECOVERY_REPORT.md must document tokenized recovery endpoint');
 
   // sw.js version & asset lists
-  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v40'/, 'sw.js must be bumped to mapolis-cache-v40');
+  assert.match(swSrc, /CACHE_NAME\s*=\s*'mapolis-cache-v41'/, 'sw.js must be bumped to mapolis-cache-v41');
   assert.doesNotThrow(() => new Function(swSrc), 'sw.js must parse with valid JS syntax');
   const badgeFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'badges')).filter(f => f.endsWith('.webp'));
   const flagFiles = fs.readdirSync(path.join(__dirname, '..', 'assets', 'flags')).filter(f => f.endsWith('.svg'));
@@ -1746,6 +1746,9 @@ test('Section 14: HTTP security headers, hardened admin auth/CSP/fonts, and lead
   // Shared layer & H2H stats must use leaderboard_profiles and never fall back to anon admin reads
   assert.ok(!/rest\/v1\/profiles'\s*\+\s*qs/.test(sharedJs), 'fetchLeaderboard must not fall back to direct profiles table');
   assert.match(sharedJs, /session\.user\.app_metadata\s*&&\s*session\.user\.app_metadata\.role\s*===\s*'admin'/, 'getCurrentUser must recognize server-set app_metadata admin role');
+  assert.match(sharedJs, /async function completeRecoverySession/, 'shared.js must expose completeRecoverySession for admin password setup');
+  assert.match(sharedJs, /async function updateAuthPassword/, 'shared.js must expose updateAuthPassword for admin password setup');
+  assert.match(adminHtml, /admin-setpw-modal/, 'Admin portal must support Supabase recovery password setup');
   assert.match(playHtml, /\/rest\/v1\/leaderboard_profiles\?select=player_id/, 'H2H queue stats must query leaderboard_profiles instead of profiles');
 });
 
